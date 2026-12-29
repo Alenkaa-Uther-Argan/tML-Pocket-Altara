@@ -4,7 +4,7 @@ use std::path::Path;
 
 use crate::lzx::encode_xnb_lzx;
 use crate::reader::{ensure_parent_dir, output_file, put_le, Image, Reader};
-use crate::unity::{UnityResources, ASSET_TEXT};
+use crate::unity::{UnityResources, ASSET_TEXT, ASSET_TEXTURE};
 use crate::{require, ConvResult};
 
 #[derive(Clone, Copy)]
@@ -242,35 +242,59 @@ pub fn read_atlas_regions(unity: &UnityResources) -> ConvResult<Regions> {
     Ok(regions)
 }
 
-pub fn load_atlas(unity: &UnityResources, path: &str) -> ConvResult<Image> {
-    let mut image = unity.texture(unity.get(path)?)?;
-    let palette_key = format!("{path}_p");
-    if let Some(pal_asset) = unity.assets.get(&palette_key) {
-        let palette = unity.texture(pal_asset)?;
-        let columns = ceil_divide(image.width, 256);
-        let rows = ceil_divide(image.height, 256);
-        require(
-            palette.width == 256 && (palette.height == 1 || palette.height == rows * columns),
-            "Unsupported atlas palette",
-        )?;
-        let img_w = image.width;
-        let img_h = image.height;
-        for y in 0..img_h {
-            for x in 0..img_w {
-                let row = if palette.height == 1 {
-                    0
-                } else {
-                    (y / 256) * columns + columns - 1 - (x / 256)
-                };
-                let off = image.offset(x, y);
-                let pal_idx = image.rgba[off + 3] as i32;
-                let pal_off = palette.offset(pal_idx, row);
+fn apply_palette(image: &mut Image, palette: &Image) -> ConvResult<()> {
+    let columns = ceil_divide(image.width, 256);
+    let rows = ceil_divide(image.height, 256);
+    require(
+        palette.width > 0
+            && palette.width <= 256
+            && (palette.height == 1 || palette.height == rows * columns),
+        "Unsupported atlas palette",
+    )?;
+    let img_w = image.width;
+    let img_h = image.height;
+    for y in 0..img_h {
+        for x in 0..img_w {
+            let row = if palette.height == 1 {
+                0
+            } else {
+                (y / 256) * columns + columns - 1 - (x / 256)
+            };
+            let off = image.offset(x, y);
+            let pal_idx = image.rgba[off + 3] as i32;
+            require(pal_idx < palette.width, "Atlas palette index out of range")?;
+            let pal_off = palette.offset(pal_idx, row);
+            if pal_idx == 0
+                && palette.rgba[pal_off] == 0
+                && palette.rgba[pal_off + 1] == 0
+                && palette.rgba[pal_off + 2] == 0
+            {
+                image.rgba[off..off + 4].copy_from_slice(&[0, 0, 0, 0]);
+            } else {
                 image.rgba[off..off + 4].copy_from_slice(&palette.rgba[pal_off..pal_off + 4]);
             }
         }
     }
+    Ok(())
+}
+
+pub fn load_atlas(unity: &UnityResources, path: &str) -> ConvResult<Image> {
+    let mut image = unity.texture(unity.get(path)?)?;
+    let palette_key = format!("{path}_p");
+    if let Some(pal_asset) = unity
+        .assets
+        .get(&palette_key)
+        .filter(|a| a.asset_type == ASSET_TEXTURE)
+    {
+        let palette = unity.texture(pal_asset)?;
+        apply_palette(&mut image, &palette)?;
+    }
     let alpha_key = format!("{path}_a");
-    if let Some(alpha_asset) = unity.assets.get(&alpha_key) {
+    if let Some(alpha_asset) = unity
+        .assets
+        .get(&alpha_key)
+        .filter(|a| a.asset_type == ASSET_TEXTURE)
+    {
         unity.apply_alpha(alpha_asset, &mut image)?;
     }
     Ok(image)
@@ -405,4 +429,71 @@ pub fn font_payload(unity: &UnityResources, path: &str) -> ConvResult<Vec<u8>> {
         }
     }
     Ok(output)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn apply_palette_decodes_narrow_and_full_single_row_palettes() {
+        let mut image = Image::new(2, 1).unwrap();
+        // Alpha8 indices live in the alpha channel before palette lookup.
+        image.rgba = vec![0, 0, 0, 0, 0, 0, 0, 14];
+
+        let mut palette = Image::new(16, 1).unwrap();
+        let p0 = palette.offset(0, 0);
+        palette.rgba[p0..p0 + 4].copy_from_slice(&[0, 0, 0, 0]);
+        let p14 = palette.offset(14, 0);
+        palette.rgba[p14..p14 + 4].copy_from_slice(&[255, 215, 0, 255]);
+
+        apply_palette(&mut image, &palette).unwrap();
+        assert_eq!(&image.rgba[0..4], &[0, 0, 0, 0]);
+        assert_eq!(&image.rgba[4..8], &[255, 215, 0, 255]);
+    }
+
+    #[test]
+    fn apply_palette_decodes_tiled_256_palette() {
+        let mut image = Image::new(257, 1).unwrap();
+        let left = image.offset(0, 0);
+        let right = image.offset(256, 0);
+        image.rgba[left + 3] = 1;
+        image.rgba[right + 3] = 2;
+
+        // 2 columns x 1 row -> 2 palette rows, reversed horizontally per row.
+        let mut palette = Image::new(256, 2).unwrap();
+        let r1 = palette.offset(1, 1);
+        palette.rgba[r1..r1 + 4].copy_from_slice(&[10, 20, 30, 255]);
+        let r0 = palette.offset(2, 0);
+        palette.rgba[r0..r0 + 4].copy_from_slice(&[40, 50, 60, 255]);
+
+        apply_palette(&mut image, &palette).unwrap();
+        assert_eq!(&image.rgba[left..left + 4], &[10, 20, 30, 255]);
+        assert_eq!(&image.rgba[right..right + 4], &[40, 50, 60, 255]);
+    }
+
+    #[test]
+    fn apply_palette_treats_black_index_zero_as_transparent() {
+        let mut image = Image::new(2, 1).unwrap();
+        image.rgba = vec![0, 0, 0, 0, 0, 0, 0, 1];
+
+        // RGB24 palettes decode with alpha 255 at every slot, including transparent index 0.
+        let mut palette = Image::new(16, 1).unwrap();
+        let p0 = palette.offset(0, 0);
+        palette.rgba[p0..p0 + 4].copy_from_slice(&[0, 0, 0, 255]);
+        let p1 = palette.offset(1, 0);
+        palette.rgba[p1..p1 + 4].copy_from_slice(&[200, 160, 40, 255]);
+
+        apply_palette(&mut image, &palette).unwrap();
+        assert_eq!(&image.rgba[0..4], &[0, 0, 0, 0]);
+        assert_eq!(&image.rgba[4..8], &[200, 160, 40, 255]);
+    }
+
+    #[test]
+    fn apply_palette_rejects_out_of_range_index() {
+        let mut image = Image::new(1, 1).unwrap();
+        image.rgba = vec![0, 0, 0, 16];
+        let palette = Image::new(16, 1).unwrap();
+        assert!(apply_palette(&mut image, &palette).is_err());
+    }
 }

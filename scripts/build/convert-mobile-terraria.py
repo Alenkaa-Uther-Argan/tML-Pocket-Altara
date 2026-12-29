@@ -153,19 +153,22 @@ def atlas_image(assets, path):
     image = assets[path].read().image.convert("RGBA")
     palette_asset = assets.get(path + "_p")
     alpha_asset = assets.get(path + "_a")
-    if palette_asset:
+    if palette_asset and palette_asset.type.name == "Texture2D":
         palette = palette_asset.read().image.convert("RGBA")
         indices = image.getchannel("A")
         columns = (image.width + 255) // 256
         rows = (image.height + 255) // 256
 
         def apply_palette(indexed, row):
-            colors = palette.crop((0, row, 256, row + 1)).split()
-            return Image.merge("RGBA", tuple(indexed.point(list(band.tobytes())) for band in colors))
+            colors = [list(band.tobytes()) for band in palette.crop((0, row, palette.width, row + 1)).split()]
+            if colors[0][0] == 0 and colors[1][0] == 0 and colors[2][0] == 0:
+                colors[3][0] = 0
+            pad = [0] * (256 - palette.width)
+            return Image.merge("RGBA", tuple(indexed.point(band + pad) for band in colors))
 
-        if palette.size == (256, 1):
+        if 0 < palette.width <= 256 and palette.height == 1:
             image = apply_palette(indices, 0)
-        elif palette.size == (256, rows * columns):
+        elif 0 < palette.width <= 256 and palette.height == rows * columns:
             for row in range(rows):
                 for col in range(columns):
                     x, y = col * 256, row * 256
@@ -173,7 +176,7 @@ def atlas_image(assets, path):
                     image.paste(apply_palette(tile, row * columns + columns - 1 - col), (x, y))
         else:
             raise ValueError(f"Unsupported atlas palette size for {path}")
-    if alpha_asset:
+    if alpha_asset and alpha_asset.type.name == "Texture2D":
         image.putalpha(alpha_asset.read().image.getchannel("A"))
     return image
 
@@ -339,7 +342,7 @@ def convert_content(source, reference, output, required, image_dimensions, textu
             try:
                 if path.parts[0] == "Images":
                     if asset and asset.type.name == "Texture2D":
-                        image = asset.read().image
+                        image = atlas_image(assets, mobile_path)
                         image_source = "direct"
                     else:
                         relative_name = path.relative_to("Images").with_suffix(".png").as_posix()

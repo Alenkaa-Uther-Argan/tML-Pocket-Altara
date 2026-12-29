@@ -1147,7 +1147,7 @@ pub fn convert(
         let item_res = (|| -> ConvResult<()> {
             if item.path.starts_with("Images/") {
                 let mut image = if matches!(asset, Some(a) if a.asset_type == ASSET_TEXTURE) {
-                    unity.texture(&asset.unwrap())?
+                    load_atlas(&unity, &mobile)?
                 } else {
                     let entries = resolve_entries(&unity, &regions, item);
                     if entries.is_none() && is_map_mode_icon(&item.path) {
