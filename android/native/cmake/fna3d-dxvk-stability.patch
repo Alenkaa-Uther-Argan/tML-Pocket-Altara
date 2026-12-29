@@ -1,8 +1,8 @@
 diff --git a/MojoShader/mojoshader_d3d11.c b/MojoShader/mojoshader_d3d11.c
-index 3b5f5c7..2e7712b 100644
+index 3b5f5c7..7b03b8c 100644
 --- a/MojoShader/mojoshader_d3d11.c
 +++ b/MojoShader/mojoshader_d3d11.c
-@@ -183,8 +183,18 @@ typedef struct MOJOSHADER_d3d11Context
+@@ -183,8 +183,20 @@ typedef struct MOJOSHADER_d3d11Context
      // Currently bound vertex and pixel shaders.
      MOJOSHADER_d3d11Shader *vertexShader;
      MOJOSHADER_d3d11Shader *pixelShader;
@@ -11,6 +11,8 @@ index 3b5f5c7..2e7712b 100644
 +    ID3D11Buffer *boundVSUbo;
 +    ID3D11Buffer *boundPSUbo;
 +    unsigned long long boundVSHash;
++    int boundVSUboDirty;
++    int boundPSUboDirty;
      int vertexNeedsBound;
      int pixelNeedsBound;
 +#ifdef __ANDROID__
@@ -21,7 +23,7 @@ index 3b5f5c7..2e7712b 100644
 
      // D3DCompile function pointer.
      PFN_D3DCOMPILE D3DCompileFunc;
-@@ -464,24 +474,43 @@ static uint32_t tml_dxbc_fnv32(const void *data, size_t len)
+@@ -464,24 +476,43 @@ static uint32_t tml_dxbc_fnv32(const void *data, size_t len)
      return h;
  }
 
@@ -77,7 +79,7 @@ index 3b5f5c7..2e7712b 100644
      return n > 0 && (size_t)n < outSize;
  }
 
-@@ -554,9 +583,10 @@ static ID3D11VertexShader *compileVertexShader(
+@@ -554,9 +585,10 @@ static ID3D11VertexShader *compileVertexShader(
  ) {
      const MOJOSHADER_parseData *pd = shader->parseData;
      ID3D11VertexShader *ret = NULL;
@@ -89,7 +91,7 @@ index 3b5f5c7..2e7712b 100644
      if (hasCachePath)
      {
          size_t cachedLen = 0;
-@@ -585,8 +615,16 @@ static ID3D11VertexShader *compileVertexShader(
+@@ -585,8 +617,16 @@ static ID3D11VertexShader *compileVertexShader(
 
      if (result < 0)
      {
@@ -108,7 +110,7 @@ index 3b5f5c7..2e7712b 100644
          return NULL;
      } // if
 
-@@ -795,7 +833,7 @@ static ID3D11PixelShader *compilePixelShader(
+@@ -795,7 +835,7 @@ static ID3D11PixelShader *compilePixelShader(
  ) {
      ID3D11PixelShader *retval = NULL;
      const char *source;
@@ -117,7 +119,7 @@ index 3b5f5c7..2e7712b 100644
      HRESULT result;
      int needs_free;
 
-@@ -813,7 +851,7 @@ static ID3D11PixelShader *compilePixelShader(
+@@ -813,7 +853,7 @@ static ID3D11PixelShader *compilePixelShader(
      size_t sourceLen = strlen(source);
  #ifdef __ANDROID__
      char cachePath[640];
@@ -126,7 +128,7 @@ index 3b5f5c7..2e7712b 100644
      if (hasCachePath)
      {
          size_t cachedLen = 0;
-@@ -843,7 +881,15 @@ static ID3D11PixelShader *compilePixelShader(
+@@ -843,7 +883,15 @@ static ID3D11PixelShader *compilePixelShader(
 
      if (result < 0)
      {
@@ -143,7 +145,7 @@ index 3b5f5c7..2e7712b 100644
          return NULL;
      } // if
 
-@@ -927,6 +973,9 @@ MOJOSHADER_d3d11Context* MOJOSHADER_d3d11CreateContext(
+@@ -927,6 +975,9 @@ MOJOSHADER_d3d11Context* MOJOSHADER_d3d11CreateContext(
  #if !WINAPI_FAMILY_WINRT
      ctx->d3dcompilerDLL = compileDLL;
  #endif
@@ -153,29 +155,69 @@ index 3b5f5c7..2e7712b 100644
 
      return ctx;
 
-@@ -1037,6 +1086,21 @@ void MOJOSHADER_d3d11DeleteShader(
+@@ -1037,24 +1088,59 @@ void MOJOSHADER_d3d11DeleteShader(
              shader->refcount--;
          else
          {
 +            if (ctx->vertexShader == shader)
 +            {
 +                ctx->vertexShader = NULL;
-+                ctx->boundVS = NULL;
-+                ctx->boundVSUbo = NULL;
 +                ctx->vertexNeedsBound = 1;
 +            } // if
 +            if (ctx->pixelShader == shader)
 +            {
 +                ctx->pixelShader = NULL;
-+                ctx->boundPS = NULL;
-+                ctx->boundPSUbo = NULL;
 +                ctx->pixelNeedsBound = 1;
 +            } // if
 +
              if (shader->ubo != NULL)
              {
++                if (ctx->boundVSUbo == (ID3D11Buffer*) shader->ubo)
++                {
++                    ctx->boundVSUbo = NULL;
++                    ctx->boundVSUboDirty = 1;
++                    ctx->vertexNeedsBound = 1;
++                } // if
++                if (ctx->boundPSUbo == (ID3D11Buffer*) shader->ubo)
++                {
++                    ctx->boundPSUbo = NULL;
++                    ctx->boundPSUboDirty = 1;
++                    ctx->pixelNeedsBound = 1;
++                } // if
                  ID3D11Buffer_Release((ID3D11Buffer*) shader->ubo);
-@@ -1076,15 +1140,27 @@ void MOJOSHADER_d3d11BindShaders(
+                 ctx->free_fn(shader->constantData, ctx->malloc_data);
+             } // if
+
+             if (shader->parseData->shader_type == MOJOSHADER_TYPE_VERTEX)
+             {
+-                for (int i = 0; i < shader->numMaps; i++)
++                for (unsigned int i = 0; i < shader->numMaps; i++)
+                 {
++                    if (ctx->boundVS != NULL && (ID3D11VertexShader *) shader->shaderMaps[i].val == ctx->boundVS)
++                    {
++                        ctx->boundVS = NULL;
++                        ctx->vertexNeedsBound = 1;
++                    } // if
+                     ID3D11VertexShader_Release((ID3D11VertexShader *) shader->shaderMaps[i].val);
+                     ID3D10Blob_Release(shader->shaderMaps[i].vertex.blob);
+                 } // for
+             } // if
+             else if (shader->parseData->shader_type == MOJOSHADER_TYPE_PIXEL)
+             {
+-                for (int i = 0; i < shader->numMaps; i++)
++                for (unsigned int i = 0; i < shader->numMaps; i++)
++                {
++                    if (ctx->boundPS != NULL && (ID3D11PixelShader *) shader->shaderMaps[i].val == ctx->boundPS)
++                    {
++                        ctx->boundPS = NULL;
++                        ctx->pixelNeedsBound = 1;
++                    } // if
+                     ID3D11PixelShader_Release((ID3D11PixelShader *) shader->shaderMaps[i].val);
++                } // for
+             } // else if
+
+             ctx->free_fn(shader->shaderMaps, ctx->malloc_data);
+@@ -1076,15 +1162,29 @@ void MOJOSHADER_d3d11BindShaders(
      MOJOSHADER_d3d11Shader *vshader,
      MOJOSHADER_d3d11Shader *pshader
  ) {
@@ -186,6 +228,8 @@ index 3b5f5c7..2e7712b 100644
 +        ctx->boundPS = NULL;
 +        ctx->boundVSUbo = NULL;
 +        ctx->boundPSUbo = NULL;
++        ctx->boundVSUboDirty = 0;
++        ctx->boundPSUboDirty = 0;
 +        ctx->vertexNeedsBound = 1;
 +        ctx->pixelNeedsBound = 1;
 +        return;
@@ -205,7 +249,7 @@ index 3b5f5c7..2e7712b 100644
      {
          ctx->pixelShader = pshader;
          ctx->pixelNeedsBound = 1;
-@@ -1244,8 +1320,14 @@ int MOJOSHADER_d3d11ProgramReady(
+@@ -1244,8 +1344,14 @@ int MOJOSHADER_d3d11ProgramReady(
      ID3D11VertexShader *realVS = NULL;
      ID3D11PixelShader *realPS = NULL;
 
@@ -221,7 +265,7 @@ index 3b5f5c7..2e7712b 100644
      {
          for (int i = 0; i < vshader->numMaps; i++)
          {
-@@ -1261,12 +1343,10 @@ int MOJOSHADER_d3d11ProgramReady(
+@@ -1261,12 +1367,10 @@ int MOJOSHADER_d3d11ProgramReady(
              set_error("Vertex shader was not found, did you call d3d11CompileVertexShader?");
              return -1;
          } // if
@@ -235,7 +279,7 @@ index 3b5f5c7..2e7712b 100644
      {
          // Is there already a mapping for the current vertex shader?
          for (int i = 0; i < pshader->numMaps; i++)
-@@ -1297,22 +1377,39 @@ int MOJOSHADER_d3d11ProgramReady(
+@@ -1297,22 +1401,41 @@ int MOJOSHADER_d3d11ProgramReady(
              pshader->shaderMaps[pshader->numMaps].val = realPS;
              pshader->numMaps++;
          } // if
@@ -254,11 +298,12 @@ index 3b5f5c7..2e7712b 100644
 +            ID3D11DeviceContext_VSSetShader(ctx->deviceContext, realVS, NULL, 0);
 +            ctx->boundVS = realVS;
 +        } // if
-+        if (vshader->ubo != ctx->boundVSUbo)
++        if (ctx->boundVSUboDirty || vshader->ubo != ctx->boundVSUbo)
 +        {
 +            ID3D11DeviceContext_VSSetConstantBuffers(ctx->deviceContext, 0, 1,
 +                                                     &vshader->ubo);
 +            ctx->boundVSUbo = vshader->ubo;
++            ctx->boundVSUboDirty = 0;
 +        } // if
 +        ctx->boundVSHash = inputLayoutHash;
 +        ctx->vertexNeedsBound = 0;
@@ -273,703 +318,22 @@ index 3b5f5c7..2e7712b 100644
 +            ID3D11DeviceContext_PSSetShader(ctx->deviceContext, realPS, NULL, 0);
 +            ctx->boundPS = realPS;
 +        } // if
-+        if (pshader->ubo != ctx->boundPSUbo)
++        if (ctx->boundPSUboDirty || pshader->ubo != ctx->boundPSUbo)
 +        {
 +            ID3D11DeviceContext_PSSetConstantBuffers(ctx->deviceContext, 0, 1,
 +                                                     &pshader->ubo);
 +            ctx->boundPSUbo = pshader->ubo;
++            ctx->boundPSUboDirty = 0;
 +        } // if
 +        ctx->pixelNeedsBound = 0;
      } // if
      return 0;
  } // MOJOSHADER_d3d11ProgramReady
 diff --git a/src/FNA3D_Driver_D3D11.c b/src/FNA3D_Driver_D3D11.c
-index ff10134..9f3e7f1 100644
+index ff10134..982f0c7 100644
 --- a/src/FNA3D_Driver_D3D11.c
 +++ b/src/FNA3D_Driver_D3D11.c
-@@ -69,58 +69,661 @@
- #include <dlfcn.h>
- #include <stdatomic.h>
- #include <stdint.h>
-+#include <time.h>
-
- /* Desktop DXVK creates swapchains with preTransform=IDENTITY; Android landscape WSI
-  * returns VK_SUBOPTIMAL_KHR (1000001003) on every frame, causing DXVK to recreate
-- * the swapchain every present (~5ms/frame). Real resize/loss returns OUT_OF_DATE. */
-+ * the swapchain every present (~5ms/frame). Suppress SUBOPTIMAL only when the surface's
-+ * currentTransform and currentExtent match what the swapchain was created with, so real
-+ * orientation, foldable, split-screen, and window resizes still recreate cleanly. */
-+#define TML_VK_SUBOPTIMAL_KHR 1000001003
-+#define TML_VK_SURFACE_TRANSFORM_IDENTITY_BIT 1u
-+#define TML_VK_PRESENT_MODE_MAILBOX_KHR 1
-+#define TML_VK_PRESENT_MODE_FIFO_KHR 2
-+#define TML_VK_COMPOSITE_ALPHA_OPAQUE_BIT 1u
-+#define TML_VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT 2u
-+#define TML_VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT 4u
-+#define TML_VK_COMPOSITE_ALPHA_INHERIT_BIT 8u
-+#define TML_DXVK_MAX_INSTANCES 8
-+#define TML_DXVK_MAX_DEVICES 16
-+#define TML_DXVK_MAX_QUEUES 32
-+#define TML_DXVK_MAX_SWAPCHAINS 32
-+#define TML_DXVK_CAPS_CACHE_NS 100000000ULL
-+
-+typedef struct {
-+	uint32_t width;
-+	uint32_t height;
-+} tml_vk_extent2d_t;
-+
-+typedef struct {
-+	uint32_t minImageCount;
-+	uint32_t maxImageCount;
-+	tml_vk_extent2d_t currentExtent;
-+	tml_vk_extent2d_t minImageExtent;
-+	tml_vk_extent2d_t maxImageExtent;
-+	uint32_t maxImageArrayLayers;
-+	uint32_t supportedTransforms;
-+	uint32_t currentTransform;
-+	uint32_t supportedCompositeAlpha;
-+	uint32_t supportedUsageFlags;
-+} tml_vk_surface_caps_t;
-+
-+typedef struct {
-+	int32_t sType;
-+	const void *pNext;
-+	uint32_t flags;
-+	uint64_t surface;
-+	uint32_t minImageCount;
-+	int32_t imageFormat;
-+	int32_t imageColorSpace;
-+	tml_vk_extent2d_t imageExtent;
-+	uint32_t imageArrayLayers;
-+	uint32_t imageUsage;
-+	int32_t imageSharingMode;
-+	uint32_t queueFamilyIndexCount;
-+	const uint32_t *pQueueFamilyIndices;
-+	uint32_t preTransform;
-+	uint32_t compositeAlpha;
-+	int32_t presentMode;
-+	uint32_t clipped;
-+	uint64_t oldSwapchain;
-+} tml_vk_swapchain_ci_t;
-+
-+typedef struct {
-+	int32_t sType;
-+	const void *pNext;
-+	uint64_t swapchain;
-+	uint64_t timeout;
-+	uint64_t semaphore;
-+	uint64_t fence;
-+	uint32_t deviceMask;
-+} tml_vk_acquire2_info_t;
-+
-+typedef struct {
-+	int32_t sType;
-+	const void *pNext;
-+	uint32_t waitSemaphoreCount;
-+	const uint64_t *pWaitSemaphores;
-+	uint32_t swapchainCount;
-+	const uint64_t *pSwapchains;
-+	const uint32_t *pImageIndices;
-+	int32_t *pResults;
-+} tml_vk_present_info_t;
-+
- typedef void (*tml_vk_fn_t)(void);
- typedef tml_vk_fn_t (*tml_vk_gipa_t)(void *, const char *);
- typedef tml_vk_fn_t (*tml_vk_gdpa_t)(void *, const char *);
-+typedef void (*tml_vk_destroy_instance_t)(void *, const void *);
-+typedef int32_t (*tml_vk_create_device_t)(void *, const void *, const void *, void **);
-+typedef void (*tml_vk_destroy_device_t)(void *, const void *);
-+typedef void (*tml_vk_get_queue_t)(void *, uint32_t, uint32_t, void **);
-+typedef void (*tml_vk_get_queue2_t)(void *, const void *, void **);
-+typedef int32_t (*tml_vk_get_caps_t)(void *, uint64_t, tml_vk_surface_caps_t *);
-+typedef int32_t (*tml_vk_get_present_modes_t)(void *, uint64_t, uint32_t *, int32_t *);
-+typedef int32_t (*tml_vk_create_sc_t)(void *, const tml_vk_swapchain_ci_t *, const void *, uint64_t *);
-+typedef void (*tml_vk_destroy_sc_t)(void *, uint64_t, const void *);
- typedef int32_t (*tml_vk_acquire_t)(void *, uint64_t, uint64_t, uint64_t, uint64_t, uint32_t *);
- typedef int32_t (*tml_vk_acquire2_t)(void *, const void *, uint32_t *);
- typedef int32_t (*tml_vk_present_t)(void *, const void *);
-
-+typedef struct {
-+	void *inst;
-+	tml_vk_gdpa_t gdpa;
-+	tml_vk_destroy_instance_t destroy_instance;
-+	tml_vk_create_device_t create_device;
-+	tml_vk_get_caps_t get_caps;
-+	tml_vk_get_present_modes_t get_present_modes;
-+} tml_dxvk_inst_entry_t;
-+
-+typedef struct {
-+	void *dev;
-+	void *phys_dev;
-+	tml_vk_gdpa_t gdpa;
-+	tml_vk_get_caps_t get_caps;
-+	tml_vk_get_present_modes_t get_present_modes;
-+	tml_vk_destroy_device_t destroy_device;
-+	tml_vk_get_queue_t get_queue;
-+	tml_vk_get_queue2_t get_queue2;
-+	tml_vk_create_sc_t create_sc;
-+	tml_vk_destroy_sc_t destroy_sc;
-+	tml_vk_acquire_t acquire;
-+	tml_vk_acquire2_t acquire2;
-+	tml_vk_present_t present;
-+} tml_dxvk_dev_entry_t;
-+
-+typedef struct {
-+	void *queue;
-+	void *dev;
-+} tml_dxvk_queue_entry_t;
-+
-+typedef struct {
-+	uint64_t swapchain;
-+	void *dev;
-+	void *phys_dev;
-+	uint64_t surface;
-+	tml_vk_get_caps_t get_caps;
-+	uint32_t created_transform;
-+	uint32_t created_w;
-+	uint32_t created_h;
-+	uint32_t pre_transform;
-+	uint64_t last_caps_check_ns;
-+	int last_caps_match;
-+} tml_dxvk_sc_entry_t;
-+
-+static atomic_flag tml_dxvk_lock = ATOMIC_FLAG_INIT;
- static _Atomic(tml_vk_gipa_t) tml_dxvk_real_gipa = NULL;
--static _Atomic(tml_vk_gdpa_t) tml_dxvk_real_gdpa = NULL;
--static _Atomic(tml_vk_acquire_t) tml_dxvk_real_acquire = NULL;
--static _Atomic(tml_vk_acquire2_t) tml_dxvk_real_acquire2 = NULL;
--static _Atomic(tml_vk_present_t) tml_dxvk_real_present = NULL;
-+static tml_dxvk_inst_entry_t tml_dxvk_insts[TML_DXVK_MAX_INSTANCES];
-+static tml_dxvk_dev_entry_t tml_dxvk_devs[TML_DXVK_MAX_DEVICES];
-+static tml_dxvk_queue_entry_t tml_dxvk_queues[TML_DXVK_MAX_QUEUES];
-+static tml_dxvk_sc_entry_t tml_dxvk_scs[TML_DXVK_MAX_SWAPCHAINS];
-+
-+static inline void tml_dxvk_spin_lock(void) {
-+	while (atomic_flag_test_and_set_explicit(&tml_dxvk_lock, memory_order_acquire)) {}
-+}
-+static inline void tml_dxvk_spin_unlock(void) {
-+	atomic_flag_clear_explicit(&tml_dxvk_lock, memory_order_release);
-+}
-+
-+static uint64_t tml_dxvk_monotonic_ns(void) {
-+	struct timespec ts;
-+	if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return 0;
-+	return (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
-+}
-+
-+static tml_dxvk_inst_entry_t *tml_dxvk_find_inst(void *inst) {
-+	for (int i = 0; i < TML_DXVK_MAX_INSTANCES; i++) {
-+		if (tml_dxvk_insts[i].inst == inst && inst != NULL) return &tml_dxvk_insts[i];
-+	}
-+	return NULL;
-+}
-+
-+static tml_dxvk_inst_entry_t *tml_dxvk_find_or_alloc_inst(void *inst) {
-+	int free_idx = -1;
-+	for (int i = 0; i < TML_DXVK_MAX_INSTANCES; i++) {
-+		if (tml_dxvk_insts[i].inst == inst) return &tml_dxvk_insts[i];
-+		if (free_idx < 0 && tml_dxvk_insts[i].inst == NULL) free_idx = i;
-+	}
-+	if (free_idx < 0) return NULL;
-+	SDL_memset(&tml_dxvk_insts[free_idx], 0, sizeof(tml_dxvk_insts[free_idx]));
-+	tml_dxvk_insts[free_idx].inst = inst;
-+	return &tml_dxvk_insts[free_idx];
-+}
-+
-+static void tml_dxvk_destroy_instance_wrap(void *inst, const void *alloc) {
-+	tml_vk_destroy_instance_t real_fn = NULL;
-+	tml_dxvk_spin_lock();
-+	tml_dxvk_inst_entry_t *e = tml_dxvk_find_inst(inst);
-+	if (e) {
-+		real_fn = e->destroy_instance;
-+		SDL_memset(e, 0, sizeof(*e));
-+	}
-+	tml_dxvk_spin_unlock();
-+	if (real_fn) real_fn(inst, alloc);
-+}
-+
-+static tml_dxvk_dev_entry_t *tml_dxvk_find_dev(void *dev) {
-+	for (int i = 0; i < TML_DXVK_MAX_DEVICES; i++) {
-+		if (tml_dxvk_devs[i].dev == dev && dev != NULL) return &tml_dxvk_devs[i];
-+	}
-+	return NULL;
-+}
-+
-+static tml_dxvk_dev_entry_t *tml_dxvk_find_or_alloc_dev(void *dev) {
-+	int free_idx = -1;
-+	for (int i = 0; i < TML_DXVK_MAX_DEVICES; i++) {
-+		if (tml_dxvk_devs[i].dev == dev) return &tml_dxvk_devs[i];
-+		if (free_idx < 0 && tml_dxvk_devs[i].dev == NULL) free_idx = i;
-+	}
-+	if (free_idx < 0) return NULL;
-+	SDL_memset(&tml_dxvk_devs[free_idx], 0, sizeof(tml_dxvk_devs[free_idx]));
-+	tml_dxvk_devs[free_idx].dev = dev;
-+	return &tml_dxvk_devs[free_idx];
-+}
-+
-+static int tml_dxvk_should_suppress_suboptimal(uint64_t sc) {
-+	void *phys_dev = NULL;
-+	uint64_t surface = 0;
-+	tml_vk_get_caps_t get_caps = NULL;
-+	uint32_t created_transform = 0, created_w = 0, created_h = 0, pre_transform = 0;
-+	uint64_t now_ns = tml_dxvk_monotonic_ns();
-+	tml_dxvk_spin_lock();
-+	for (int i = 0; i < TML_DXVK_MAX_SWAPCHAINS; i++) {
-+		if (tml_dxvk_scs[i].swapchain == sc && sc != 0) {
-+			phys_dev = tml_dxvk_scs[i].phys_dev;
-+			surface = tml_dxvk_scs[i].surface;
-+			get_caps = tml_dxvk_scs[i].get_caps;
-+			created_transform = tml_dxvk_scs[i].created_transform;
-+			created_w = tml_dxvk_scs[i].created_w;
-+			created_h = tml_dxvk_scs[i].created_h;
-+			pre_transform = tml_dxvk_scs[i].pre_transform;
-+			if (pre_transform == TML_VK_SURFACE_TRANSFORM_IDENTITY_BIT &&
-+				created_transform != TML_VK_SURFACE_TRANSFORM_IDENTITY_BIT &&
-+				created_w != 0xFFFFFFFFu && created_h != 0xFFFFFFFFu &&
-+				now_ns != 0 && tml_dxvk_scs[i].last_caps_check_ns != 0 &&
-+				now_ns >= tml_dxvk_scs[i].last_caps_check_ns &&
-+				(now_ns - tml_dxvk_scs[i].last_caps_check_ns) < TML_DXVK_CAPS_CACHE_NS) {
-+				int cached = tml_dxvk_scs[i].last_caps_match;
-+				tml_dxvk_spin_unlock();
-+				return cached;
-+			}
-+			break;
-+		}
-+	}
-+	tml_dxvk_spin_unlock();
-+	/* Only suppress SUBOPTIMAL when DXVK created an IDENTITY swapchain on a rotated
-+	 * Android surface (the case where Android WSI returns SUBOPTIMAL every frame). */
-+	if (!phys_dev || !surface || !get_caps ||
-+		pre_transform != TML_VK_SURFACE_TRANSFORM_IDENTITY_BIT ||
-+		created_transform == TML_VK_SURFACE_TRANSFORM_IDENTITY_BIT ||
-+		created_w == 0xFFFFFFFFu || created_h == 0xFFFFFFFFu) {
-+		return 0;
-+	}
-+	tml_vk_surface_caps_t caps;
-+	SDL_memset(&caps, 0, sizeof(caps));
-+	int match = (get_caps(phys_dev, surface, &caps) == 0 &&
-+		caps.currentTransform == created_transform &&
-+		caps.currentExtent.width == created_w &&
-+		caps.currentExtent.height == created_h);
-+	tml_dxvk_spin_lock();
-+	for (int i = 0; i < TML_DXVK_MAX_SWAPCHAINS; i++) {
-+		if (tml_dxvk_scs[i].swapchain == sc && sc != 0) {
-+			tml_dxvk_scs[i].last_caps_check_ns = now_ns;
-+			tml_dxvk_scs[i].last_caps_match = match;
-+			break;
-+		}
-+	}
-+	tml_dxvk_spin_unlock();
-+	return match;
-+}
-+
-+static int32_t tml_dxvk_create_device_wrap(void *phys_dev, const void *ci, const void *alloc, void **dev_out) {
-+	tml_vk_create_device_t real_fn = NULL;
-+	tml_vk_gdpa_t gdpa = NULL;
-+	tml_vk_get_caps_t get_caps = NULL;
-+	tml_vk_get_present_modes_t get_present_modes = NULL;
-+	tml_dxvk_spin_lock();
-+	for (int i = TML_DXVK_MAX_INSTANCES - 1; i >= 0; i--) {
-+		if (tml_dxvk_insts[i].create_device != NULL) {
-+			real_fn = tml_dxvk_insts[i].create_device;
-+			gdpa = tml_dxvk_insts[i].gdpa;
-+			get_caps = tml_dxvk_insts[i].get_caps;
-+			get_present_modes = tml_dxvk_insts[i].get_present_modes;
-+			break;
-+		}
-+	}
-+	tml_dxvk_spin_unlock();
-+	if (!real_fn) return -3;
-+	int32_t res = real_fn(phys_dev, ci, alloc, dev_out);
-+	if (res == 0 && dev_out && *dev_out) {
-+		tml_dxvk_spin_lock();
-+		tml_dxvk_dev_entry_t *e = tml_dxvk_find_or_alloc_dev(*dev_out);
-+		if (e) {
-+			e->phys_dev = phys_dev;
-+			if (gdpa) e->gdpa = gdpa;
-+			if (get_caps) e->get_caps = get_caps;
-+			if (get_present_modes) e->get_present_modes = get_present_modes;
-+		}
-+		tml_dxvk_spin_unlock();
-+	}
-+	return res;
-+}
-+
-+static void tml_dxvk_destroy_device_wrap(void *dev, const void *alloc) {
-+	tml_vk_destroy_device_t real_fn = NULL;
-+	tml_dxvk_spin_lock();
-+	tml_dxvk_dev_entry_t *e = tml_dxvk_find_dev(dev);
-+	if (e) {
-+		real_fn = e->destroy_device;
-+		SDL_memset(e, 0, sizeof(*e));
-+	}
-+	for (int i = 0; i < TML_DXVK_MAX_QUEUES; i++) {
-+		if (tml_dxvk_queues[i].dev == dev) SDL_memset(&tml_dxvk_queues[i], 0, sizeof(tml_dxvk_queues[i]));
-+	}
-+	for (int i = 0; i < TML_DXVK_MAX_SWAPCHAINS; i++) {
-+		if (tml_dxvk_scs[i].dev == dev) SDL_memset(&tml_dxvk_scs[i], 0, sizeof(tml_dxvk_scs[i]));
-+	}
-+	tml_dxvk_spin_unlock();
-+	if (real_fn) real_fn(dev, alloc);
-+}
-+
-+static void tml_dxvk_record_queue(void *dev, void *queue) {
-+	if (!dev || !queue) return;
-+	tml_dxvk_spin_lock();
-+	int free_idx = -1;
-+	for (int i = 0; i < TML_DXVK_MAX_QUEUES; i++) {
-+		if (tml_dxvk_queues[i].queue == queue) { tml_dxvk_queues[i].dev = dev; tml_dxvk_spin_unlock(); return; }
-+		if (free_idx < 0 && tml_dxvk_queues[i].queue == NULL) free_idx = i;
-+	}
-+	int slot = free_idx >= 0 ? free_idx : 0;
-+	tml_dxvk_queues[slot].queue = queue;
-+	tml_dxvk_queues[slot].dev = dev;
-+	tml_dxvk_spin_unlock();
-+}
-+
-+static void tml_dxvk_get_queue_wrap(void *dev, uint32_t family, uint32_t idx, void **queue_out) {
-+	tml_vk_get_queue_t real_fn = NULL;
-+	tml_dxvk_spin_lock();
-+	tml_dxvk_dev_entry_t *e = tml_dxvk_find_dev(dev);
-+	if (e) real_fn = e->get_queue;
-+	tml_dxvk_spin_unlock();
-+	if (!real_fn) return;
-+	real_fn(dev, family, idx, queue_out);
-+	if (queue_out && *queue_out) tml_dxvk_record_queue(dev, *queue_out);
-+}
-+
-+static void tml_dxvk_get_queue2_wrap(void *dev, const void *info, void **queue_out) {
-+	tml_vk_get_queue2_t real_fn = NULL;
-+	tml_dxvk_spin_lock();
-+	tml_dxvk_dev_entry_t *e = tml_dxvk_find_dev(dev);
-+	if (e) real_fn = e->get_queue2;
-+	tml_dxvk_spin_unlock();
-+	if (!real_fn) return;
-+	real_fn(dev, info, queue_out);
-+	if (queue_out && *queue_out) tml_dxvk_record_queue(dev, *queue_out);
-+}
-+
-+static int tml_dxvk_surface_supports_mailbox(
-+	void *phys_dev,
-+	uint64_t surface,
-+	tml_vk_get_present_modes_t get_present_modes
-+) {
-+	uint32_t count = 0;
-+	int32_t modes[16];
-+	int32_t r;
-+	if (!phys_dev || !surface || !get_present_modes) return 0;
-+	if (get_present_modes(phys_dev, surface, &count, NULL) != 0 || count == 0) return 0;
-+	if (count > 16u) count = 16u;
-+	r = get_present_modes(phys_dev, surface, &count, modes);
-+	if (r != 0 && r != 5 /* VK_INCOMPLETE */) return 0;
-+	for (uint32_t i = 0; i < count; i++) {
-+		if (modes[i] == TML_VK_PRESENT_MODE_MAILBOX_KHR) return 1;
-+	}
-+	return 0;
-+}
-+
-+static uint32_t tml_dxvk_clamp_u32(uint32_t v, uint32_t lo, uint32_t hi) {
-+	if (hi >= lo) {
-+		if (v < lo) return lo;
-+		if (v > hi) return hi;
-+	}
-+	return v;
-+}
-+
-+static int32_t tml_dxvk_create_sc_wrap(void *dev, const tml_vk_swapchain_ci_t *ci, const void *alloc, uint64_t *sc_out) {
-+	tml_vk_create_sc_t real_fn = NULL;
-+	void *phys_dev = NULL;
-+	tml_vk_get_caps_t get_caps = NULL;
-+	tml_vk_get_present_modes_t get_present_modes = NULL;
-+	tml_dxvk_spin_lock();
-+	tml_dxvk_dev_entry_t *e = tml_dxvk_find_dev(dev);
-+	if (e) {
-+		real_fn = e->create_sc;
-+		phys_dev = e->phys_dev;
-+		get_caps = e->get_caps;
-+		get_present_modes = e->get_present_modes;
-+	}
-+	tml_dxvk_spin_unlock();
-+	if (!real_fn) return -3;
-+	tml_vk_surface_caps_t caps;
-+	SDL_memset(&caps, 0, sizeof(caps));
-+	int have_caps = (ci && phys_dev && get_caps && get_caps(phys_dev, ci->surface, &caps) == 0);
-+	tml_vk_swapchain_ci_t local_ci;
-+	const tml_vk_swapchain_ci_t *effective_ci = ci;
-+	if (ci && have_caps) {
-+		local_ci = *ci;
-+		/* Clamp extent against live Android surface capabilities to avoid create failures on resize. */
-+		if (caps.maxImageExtent.width >= caps.minImageExtent.width && caps.minImageExtent.width > 0) {
-+			local_ci.imageExtent.width = tml_dxvk_clamp_u32(
-+				local_ci.imageExtent.width,
-+				caps.minImageExtent.width,
-+				caps.maxImageExtent.width);
-+		}
-+		if (caps.maxImageExtent.height >= caps.minImageExtent.height && caps.minImageExtent.height > 0) {
-+			local_ci.imageExtent.height = tml_dxvk_clamp_u32(
-+				local_ci.imageExtent.height,
-+				caps.minImageExtent.height,
-+				caps.maxImageExtent.height);
-+		}
-+		/* Fall back to a supported compositeAlpha if the surface does not support OPAQUE. */
-+		if (caps.supportedCompositeAlpha != 0 &&
-+			(caps.supportedCompositeAlpha & local_ci.compositeAlpha) == 0) {
-+			if (caps.supportedCompositeAlpha & TML_VK_COMPOSITE_ALPHA_OPAQUE_BIT) {
-+				local_ci.compositeAlpha = TML_VK_COMPOSITE_ALPHA_OPAQUE_BIT;
-+			} else if (caps.supportedCompositeAlpha & TML_VK_COMPOSITE_ALPHA_INHERIT_BIT) {
-+				local_ci.compositeAlpha = TML_VK_COMPOSITE_ALPHA_INHERIT_BIT;
-+			} else if (caps.supportedCompositeAlpha & TML_VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT) {
-+				local_ci.compositeAlpha = TML_VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT;
-+			} else if (caps.supportedCompositeAlpha & TML_VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT) {
-+				local_ci.compositeAlpha = TML_VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT;
-+			}
-+		}
-+		/* Prefer triple-buffered swapchains on Android when supported by the surface. */
-+		if ((caps.maxImageCount == 0 || caps.maxImageCount >= 3u) && local_ci.minImageCount < 3u) {
-+			local_ci.minImageCount = 3u;
-+		}
-+		if (caps.maxImageCount > 0 && local_ci.minImageCount > caps.maxImageCount) {
-+			local_ci.minImageCount = caps.maxImageCount;
-+		}
-+		if (local_ci.minImageCount < caps.minImageCount) {
-+			local_ci.minImageCount = caps.minImageCount;
-+		}
-+		/* Upgrade hard FIFO to triple-buffered MAILBOX when requested (no SwappyVk on DXVK)
-+		 * to prevent 60->30 FPS cliffs and HyperOS 60 Hz FIFO throttling. */
-+		if (local_ci.presentMode == TML_VK_PRESENT_MODE_FIFO_KHR &&
-+			(caps.maxImageCount == 0 || caps.maxImageCount >= 3u) &&
-+			(SDL_GetHintBoolean("FNA3D_VULKAN_FORCE_MAILBOX_VSYNC", false) ||
-+			 SDL_GetHintBoolean("TML_VULKAN_MAILBOX", false)) &&
-+			tml_dxvk_surface_supports_mailbox(phys_dev, local_ci.surface, get_present_modes)) {
-+			local_ci.presentMode = TML_VK_PRESENT_MODE_MAILBOX_KHR;
-+			if (local_ci.minImageCount < 3u) local_ci.minImageCount = 3u;
-+		} else if (local_ci.presentMode == TML_VK_PRESENT_MODE_MAILBOX_KHR &&
-+			caps.maxImageCount > 0 && caps.maxImageCount < 3u) {
-+			local_ci.presentMode = TML_VK_PRESENT_MODE_FIFO_KHR;
-+		}
-+		effective_ci = &local_ci;
-+	}
-+	int32_t res = real_fn(dev, effective_ci, alloc, sc_out);
-+	if (res == 0 && effective_ci && sc_out && *sc_out) {
-+		uint64_t created_ns = have_caps ? tml_dxvk_monotonic_ns() : 0;
-+		tml_dxvk_spin_lock();
-+		int free_idx = -1;
-+		for (int i = 0; i < TML_DXVK_MAX_SWAPCHAINS; i++) {
-+			if (tml_dxvk_scs[i].swapchain == *sc_out) { free_idx = i; break; }
-+			if (free_idx < 0 && tml_dxvk_scs[i].swapchain == 0) free_idx = i;
-+		}
-+		int slot = free_idx >= 0 ? free_idx : 0;
-+		tml_dxvk_scs[slot].swapchain = *sc_out;
-+		tml_dxvk_scs[slot].dev = dev;
-+		tml_dxvk_scs[slot].phys_dev = phys_dev;
-+		tml_dxvk_scs[slot].surface = effective_ci->surface;
-+		tml_dxvk_scs[slot].get_caps = get_caps;
-+		tml_dxvk_scs[slot].created_transform = have_caps ? caps.currentTransform : effective_ci->preTransform;
-+		tml_dxvk_scs[slot].created_w = have_caps ? caps.currentExtent.width : effective_ci->imageExtent.width;
-+		tml_dxvk_scs[slot].created_h = have_caps ? caps.currentExtent.height : effective_ci->imageExtent.height;
-+		tml_dxvk_scs[slot].pre_transform = effective_ci->preTransform;
-+		tml_dxvk_scs[slot].last_caps_check_ns = created_ns;
-+		tml_dxvk_scs[slot].last_caps_match = have_caps ? 1 : 0;
-+		tml_dxvk_spin_unlock();
-+		FNA3D_LogInfo(
-+			"Android DXVK swapchain: %ux%u images=%u presentMode=%d preTransform=0x%x currentTransform=0x%x alpha=0x%x",
-+			effective_ci->imageExtent.width,
-+			effective_ci->imageExtent.height,
-+			effective_ci->minImageCount,
-+			effective_ci->presentMode,
-+			effective_ci->preTransform,
-+			have_caps ? caps.currentTransform : effective_ci->preTransform,
-+			effective_ci->compositeAlpha
-+		);
-+	}
-+	return res;
-+}
-+
-+static void tml_dxvk_destroy_sc_wrap(void *dev, uint64_t sc, const void *alloc) {
-+	tml_vk_destroy_sc_t real_fn = NULL;
-+	tml_dxvk_spin_lock();
-+	tml_dxvk_dev_entry_t *e = tml_dxvk_find_dev(dev);
-+	if (e) real_fn = e->destroy_sc;
-+	for (int i = 0; i < TML_DXVK_MAX_SWAPCHAINS; i++) {
-+		if (tml_dxvk_scs[i].swapchain == sc) SDL_memset(&tml_dxvk_scs[i], 0, sizeof(tml_dxvk_scs[i]));
-+	}
-+	tml_dxvk_spin_unlock();
-+	if (real_fn) real_fn(dev, sc, alloc);
-+}
-
- static int32_t tml_dxvk_acquire_wrap(void *dev, uint64_t sc, uint64_t timeout, uint64_t sem, uint64_t fence, uint32_t *idx) {
--	tml_vk_acquire_t fn = atomic_load_explicit(&tml_dxvk_real_acquire, memory_order_acquire);
-+	tml_vk_acquire_t fn = NULL;
-+	tml_dxvk_spin_lock();
-+	tml_dxvk_dev_entry_t *e = tml_dxvk_find_dev(dev);
-+	if (e) fn = e->acquire;
-+	tml_dxvk_spin_unlock();
- 	if (!fn) return -3;
- 	int32_t res = fn(dev, sc, timeout, sem, fence, idx);
--	return res == 1000001003 ? 0 : res;
-+	return (res == TML_VK_SUBOPTIMAL_KHR && tml_dxvk_should_suppress_suboptimal(sc)) ? 0 : res;
- }
-+
- static int32_t tml_dxvk_acquire2_wrap(void *dev, const void *info, uint32_t *idx) {
--	tml_vk_acquire2_t fn = atomic_load_explicit(&tml_dxvk_real_acquire2, memory_order_acquire);
-+	tml_vk_acquire2_t fn = NULL;
-+	tml_dxvk_spin_lock();
-+	tml_dxvk_dev_entry_t *e = tml_dxvk_find_dev(dev);
-+	if (e) fn = e->acquire2;
-+	tml_dxvk_spin_unlock();
- 	if (!fn) return -3;
- 	int32_t res = fn(dev, info, idx);
--	return res == 1000001003 ? 0 : res;
-+	uint64_t sc = info ? ((const tml_vk_acquire2_info_t *)info)->swapchain : 0;
-+	return (res == TML_VK_SUBOPTIMAL_KHR && tml_dxvk_should_suppress_suboptimal(sc)) ? 0 : res;
- }
-+
- static int32_t tml_dxvk_present_wrap(void *queue, const void *info) {
--	tml_vk_present_t fn = atomic_load_explicit(&tml_dxvk_real_present, memory_order_acquire);
-+	tml_vk_present_t fn = NULL;
-+	tml_dxvk_spin_lock();
-+	for (int i = 0; i < TML_DXVK_MAX_QUEUES; i++) {
-+		if (tml_dxvk_queues[i].queue == queue && queue != NULL) {
-+			tml_dxvk_dev_entry_t *e = tml_dxvk_find_dev(tml_dxvk_queues[i].dev);
-+			if (e) fn = e->present;
-+			break;
-+		}
-+	}
-+	if (!fn) {
-+		for (int i = TML_DXVK_MAX_DEVICES - 1; i >= 0; i--) {
-+			if (tml_dxvk_devs[i].present != NULL) { fn = tml_dxvk_devs[i].present; break; }
-+		}
-+	}
-+	tml_dxvk_spin_unlock();
- 	if (!fn) return -3;
- 	int32_t res = fn(queue, info);
--	return res == 1000001003 ? 0 : res;
-+	if (res == TML_VK_SUBOPTIMAL_KHR && info) {
-+		const tml_vk_present_info_t *pi = (const tml_vk_present_info_t *)info;
-+		int all_suppressible = (pi->swapchainCount > 0 && pi->pSwapchains != NULL);
-+		for (uint32_t i = 0; i < pi->swapchainCount; i++) {
-+			if (!tml_dxvk_should_suppress_suboptimal(pi->pSwapchains[i])) {
-+				all_suppressible = 0;
-+				break;
-+			}
-+		}
-+		if (all_suppressible) {
-+			if (pi->pResults) {
-+				for (uint32_t i = 0; i < pi->swapchainCount; i++) {
-+					if (pi->pResults[i] == TML_VK_SUBOPTIMAL_KHR) pi->pResults[i] = 0;
-+				}
-+			}
-+			return 0;
-+		}
-+	}
-+	return res;
- }
-+
- static tml_vk_fn_t tml_dxvk_gdpa_wrap(void *dev, const char *name) {
--	tml_vk_gdpa_t real_gdpa = atomic_load_explicit(&tml_dxvk_real_gdpa, memory_order_acquire);
-+	tml_vk_gdpa_t real_gdpa = NULL;
-+	tml_dxvk_spin_lock();
-+	tml_dxvk_dev_entry_t *e = tml_dxvk_find_dev(dev);
-+	if (e) real_gdpa = e->gdpa;
-+	if (!real_gdpa) {
-+		for (int i = TML_DXVK_MAX_INSTANCES - 1; i >= 0; i--) {
-+			if (tml_dxvk_insts[i].gdpa != NULL) { real_gdpa = tml_dxvk_insts[i].gdpa; break; }
-+		}
-+	}
-+	tml_dxvk_spin_unlock();
- 	tml_vk_fn_t fn = real_gdpa ? real_gdpa(dev, name) : NULL;
--	if (!fn || !name) return fn;
--	if (SDL_strcmp(name, "vkAcquireNextImageKHR") == 0) { atomic_store_explicit(&tml_dxvk_real_acquire, (tml_vk_acquire_t)fn, memory_order_release); return (tml_vk_fn_t)tml_dxvk_acquire_wrap; }
--	if (SDL_strcmp(name, "vkAcquireNextImage2KHR") == 0) { atomic_store_explicit(&tml_dxvk_real_acquire2, (tml_vk_acquire2_t)fn, memory_order_release); return (tml_vk_fn_t)tml_dxvk_acquire2_wrap; }
--	if (SDL_strcmp(name, "vkQueuePresentKHR") == 0) { atomic_store_explicit(&tml_dxvk_real_present, (tml_vk_present_t)fn, memory_order_release); return (tml_vk_fn_t)tml_dxvk_present_wrap; }
-+	if (!fn || !name || !dev) return fn;
-+	tml_dxvk_spin_lock();
-+	e = tml_dxvk_find_or_alloc_dev(dev);
-+	if (!e) {
-+		tml_dxvk_spin_unlock();
-+		return fn;
-+	}
-+	if (real_gdpa && !e->gdpa) e->gdpa = real_gdpa;
-+	if (SDL_strcmp(name, "vkDestroyDevice") == 0) { e->destroy_device = (tml_vk_destroy_device_t)fn; tml_dxvk_spin_unlock(); return (tml_vk_fn_t)tml_dxvk_destroy_device_wrap; }
-+	if (SDL_strcmp(name, "vkGetDeviceQueue") == 0) { e->get_queue = (tml_vk_get_queue_t)fn; tml_dxvk_spin_unlock(); return (tml_vk_fn_t)tml_dxvk_get_queue_wrap; }
-+	if (SDL_strcmp(name, "vkGetDeviceQueue2") == 0) { e->get_queue2 = (tml_vk_get_queue2_t)fn; tml_dxvk_spin_unlock(); return (tml_vk_fn_t)tml_dxvk_get_queue2_wrap; }
-+	if (SDL_strcmp(name, "vkCreateSwapchainKHR") == 0) { e->create_sc = (tml_vk_create_sc_t)fn; tml_dxvk_spin_unlock(); return (tml_vk_fn_t)tml_dxvk_create_sc_wrap; }
-+	if (SDL_strcmp(name, "vkDestroySwapchainKHR") == 0) { e->destroy_sc = (tml_vk_destroy_sc_t)fn; tml_dxvk_spin_unlock(); return (tml_vk_fn_t)tml_dxvk_destroy_sc_wrap; }
-+	if (SDL_strcmp(name, "vkAcquireNextImageKHR") == 0) { e->acquire = (tml_vk_acquire_t)fn; tml_dxvk_spin_unlock(); return (tml_vk_fn_t)tml_dxvk_acquire_wrap; }
-+	if (SDL_strcmp(name, "vkAcquireNextImage2KHR") == 0) { e->acquire2 = (tml_vk_acquire2_t)fn; tml_dxvk_spin_unlock(); return (tml_vk_fn_t)tml_dxvk_acquire2_wrap; }
-+	if (SDL_strcmp(name, "vkQueuePresentKHR") == 0) { e->present = (tml_vk_present_t)fn; tml_dxvk_spin_unlock(); return (tml_vk_fn_t)tml_dxvk_present_wrap; }
-+	tml_dxvk_spin_unlock();
- 	return fn;
- }
-+
- static tml_vk_fn_t tml_dxvk_gipa_wrap(void *inst, const char *name) {
- 	tml_vk_gipa_t real_gipa = atomic_load_explicit(&tml_dxvk_real_gipa, memory_order_acquire);
- 	tml_vk_fn_t fn = real_gipa ? real_gipa(inst, name) : NULL;
- 	if (!fn || !name) return fn;
--	if (SDL_strcmp(name, "vkGetDeviceProcAddr") == 0) { atomic_store_explicit(&tml_dxvk_real_gdpa, (tml_vk_gdpa_t)fn, memory_order_release); return (tml_vk_fn_t)tml_dxvk_gdpa_wrap; }
--	if (SDL_strcmp(name, "vkAcquireNextImageKHR") == 0) { atomic_store_explicit(&tml_dxvk_real_acquire, (tml_vk_acquire_t)fn, memory_order_release); return (tml_vk_fn_t)tml_dxvk_acquire_wrap; }
--	if (SDL_strcmp(name, "vkAcquireNextImage2KHR") == 0) { atomic_store_explicit(&tml_dxvk_real_acquire2, (tml_vk_acquire2_t)fn, memory_order_release); return (tml_vk_fn_t)tml_dxvk_acquire2_wrap; }
--	if (SDL_strcmp(name, "vkQueuePresentKHR") == 0) { atomic_store_explicit(&tml_dxvk_real_present, (tml_vk_present_t)fn, memory_order_release); return (tml_vk_fn_t)tml_dxvk_present_wrap; }
-+	if (inst != NULL) {
-+		if (SDL_strcmp(name, "vkDestroyInstance") == 0) {
-+			tml_dxvk_spin_lock();
-+			tml_dxvk_inst_entry_t *ie = tml_dxvk_find_or_alloc_inst(inst);
-+			if (!ie) {
-+				tml_dxvk_spin_unlock();
-+				return fn;
-+			}
-+			ie->destroy_instance = (tml_vk_destroy_instance_t)fn;
-+			tml_dxvk_spin_unlock();
-+			return (tml_vk_fn_t)tml_dxvk_destroy_instance_wrap;
-+		}
-+		if (SDL_strcmp(name, "vkGetPhysicalDeviceSurfaceCapabilitiesKHR") == 0) {
-+			tml_dxvk_spin_lock();
-+			tml_dxvk_inst_entry_t *ie = tml_dxvk_find_or_alloc_inst(inst);
-+			if (ie) ie->get_caps = (tml_vk_get_caps_t)fn;
-+			tml_dxvk_spin_unlock();
-+			return fn;
-+		}
-+		if (SDL_strcmp(name, "vkGetPhysicalDeviceSurfacePresentModesKHR") == 0) {
-+			tml_dxvk_spin_lock();
-+			tml_dxvk_inst_entry_t *ie = tml_dxvk_find_or_alloc_inst(inst);
-+			if (ie) ie->get_present_modes = (tml_vk_get_present_modes_t)fn;
-+			tml_dxvk_spin_unlock();
-+			return fn;
-+		}
-+		if (SDL_strcmp(name, "vkCreateDevice") == 0) {
-+			// Query secondary instance procs outside the spinlock to avoid re-entrancy deadlocks.
-+			tml_vk_get_caps_t caps_fn = (tml_vk_get_caps_t)real_gipa(inst, "vkGetPhysicalDeviceSurfaceCapabilitiesKHR");
-+			tml_vk_get_present_modes_t modes_fn = (tml_vk_get_present_modes_t)real_gipa(inst, "vkGetPhysicalDeviceSurfacePresentModesKHR");
-+			tml_vk_gdpa_t gdpa_fn = (tml_vk_gdpa_t)real_gipa(inst, "vkGetDeviceProcAddr");
-+			tml_dxvk_spin_lock();
-+			tml_dxvk_inst_entry_t *ie = tml_dxvk_find_or_alloc_inst(inst);
-+			if (!ie) {
-+				tml_dxvk_spin_unlock();
-+				return fn;
-+			}
-+			ie->create_device = (tml_vk_create_device_t)fn;
-+			if (!ie->get_caps && caps_fn) ie->get_caps = caps_fn;
-+			if (!ie->get_present_modes && modes_fn) ie->get_present_modes = modes_fn;
-+			if (!ie->gdpa && gdpa_fn) ie->gdpa = gdpa_fn;
-+			tml_dxvk_spin_unlock();
-+			return (tml_vk_fn_t)tml_dxvk_create_device_wrap;
-+		}
-+		if (SDL_strcmp(name, "vkGetDeviceProcAddr") == 0) {
-+			tml_dxvk_spin_lock();
-+			tml_dxvk_inst_entry_t *ie = tml_dxvk_find_or_alloc_inst(inst);
-+			if (!ie) {
-+				tml_dxvk_spin_unlock();
-+				return fn;
-+			}
-+			ie->gdpa = (tml_vk_gdpa_t)fn;
-+			tml_dxvk_spin_unlock();
-+			return (tml_vk_fn_t)tml_dxvk_gdpa_wrap;
-+		}
-+	}
- 	return fn;
- }
- #endif
-@@ -283,6 +886,8 @@ typedef struct D3D11Renderer /* Cast FNA3D_Renderer* to this! */
+@@ -283,6 +283,8 @@ typedef struct D3D11Renderer /* Cast FNA3D_Renderer* to this! */
  	ID3D11DeviceContext *context;
  #if defined(__ANDROID__) && defined(FNA3D_DXVK_NATIVE)
  	ID3D11DeviceContext1 *context1;
@@ -978,7 +342,7 @@ index ff10134..9f3e7f1 100644
  #endif
  	void* d3d11_dll;
  	void* dxgi_dll;
-@@ -906,7 +1511,10 @@ static ID3D11SamplerState* D3D11_INTERNAL_FetchSamplerState(
+@@ -906,7 +908,10 @@ static ID3D11SamplerState* D3D11_INTERNAL_FetchSamplerState(
  	desc.BorderColor[3] = 1.0f;
  	desc.ComparisonFunc = D3D11_COMPARISON_NEVER;
  	desc.Filter = XNAToD3D_Filter[state->filter];
@@ -990,7 +354,7 @@ index ff10134..9f3e7f1 100644
  	desc.MaxLOD = D3D11_FLOAT32_MAX;
  	desc.MinLOD = (float) state->maxMipLevel;
  	desc.MipLODBias = state->mipMapLevelOfDetailBias;
-@@ -1215,7 +1823,11 @@ static void D3D11_DestroyDevice(FNA3D_Device *device)
+@@ -1215,7 +1220,11 @@ static void D3D11_DestroyDevice(FNA3D_Device *device)
  		SDL_iconv_close(renderer->iconv);
  	}
 
@@ -1003,7 +367,7 @@ index ff10134..9f3e7f1 100644
  	IUnknown_Release((IUnknown*) renderer->factory);
 
  	/* Release the MojoShader context */
-@@ -1381,6 +1993,31 @@ static void D3D11_INTERNAL_BlitFauxBackbuffer(
+@@ -1381,6 +1390,31 @@ static void D3D11_INTERNAL_BlitFauxBackbuffer(
  	);
 
  	/* Bind the swapchain render target */
@@ -1035,7 +399,7 @@ index ff10134..9f3e7f1 100644
  	ID3D11DeviceContext_OMSetRenderTargets(
  		renderer->context,
  		1,
-@@ -2570,44 +3207,71 @@ static void D3D11_SetRenderTargets(
+@@ -2570,44 +2604,71 @@ static void D3D11_SetRenderTargets(
  	}
 
  	/* Update depth stencil buffer */
@@ -1076,7 +440,8 @@ index ff10134..9f3e7f1 100644
 +			renderer->currentDepthFormat == nextDepthFormat
 +		);
 +		if (sameTargets)
-+		{
+ 		{
+-			ID3D11DeviceContext1_DiscardView(renderer->context1, (ID3D11View*) views[i]);
 +			for (i = 0; i < numRenderTargets; i += 1)
 +			{
 +				if (renderer->renderTargetViews[i] != views[i])
@@ -1085,13 +450,13 @@ index ff10134..9f3e7f1 100644
 +					break;
 +				}
 +			}
-+		}
-+		if (sameTargets && preserveTargetContents)
- 		{
--			ID3D11DeviceContext1_DiscardView(renderer->context1, (ID3D11View*) views[i]);
-+			return;
  		}
 -		if (renderer->depthStencilView != NULL)
++		if (sameTargets && preserveTargetContents)
+ 		{
+-			ID3D11DeviceContext1_DiscardView(renderer->context1, (ID3D11View*) renderer->depthStencilView);
++			return;
++		}
 +		renderer->depthStencilView = nextDepthView;
 +		renderer->currentDepthFormat = nextDepthFormat;
 +
@@ -1103,8 +468,7 @@ index ff10134..9f3e7f1 100644
 +		 * Guard color discards on Adreno 8xx proprietary / Compatible Mode and skip
 +		 * redundant same-target rebinds to avoid mid-frame wipes or GMEM artifacts. */
 +		if (!preserveTargetContents && !sameTargets && renderer->context1 != NULL)
- 		{
--			ID3D11DeviceContext1_DiscardView(renderer->context1, (ID3D11View*) renderer->depthStencilView);
++		{
 +			if (renderer->allowDiscardColorTargets)
 +			{
 +				for (i = 0; i < numRenderTargets; i += 1)
@@ -1139,7 +503,7 @@ index ff10134..9f3e7f1 100644
 
  	/* Remember color attachments */
  	SDL_memcpy(renderer->renderTargetViews, views, sizeof(views));
-@@ -2789,6 +3453,7 @@ static void D3D11_INTERNAL_CreateSwapChain(
+@@ -2789,6 +2850,7 @@ static void D3D11_INTERNAL_CreateSwapChain(
  				res
  			);
  		}
@@ -1147,7 +511,7 @@ index ff10134..9f3e7f1 100644
  	}
 
  	/* Set colorspace, if applicable */
-@@ -2980,10 +3645,30 @@ static void D3D11_INTERNAL_CreateBackbuffer(
+@@ -2980,10 +3042,30 @@ static void D3D11_INTERNAL_CreateBackbuffer(
  				ID3D11DeviceContext_Flush(renderer->context);
 
  				/* Purge shadow state. This sucks. -kg */
@@ -1179,7 +543,7 @@ index ff10134..9f3e7f1 100644
 
  				D3D11_INTERNAL_CreateSwapChain(
  					renderer,
-@@ -3464,7 +4149,10 @@ static FNA3D_Texture* D3D11_CreateTexture2D(
+@@ -3464,7 +3546,10 @@ static FNA3D_Texture* D3D11_CreateTexture2D(
  	if (isRenderTarget)
  	{
  		desc.BindFlags |= D3D11_BIND_RENDER_TARGET;
@@ -1191,7 +555,7 @@ index ff10134..9f3e7f1 100644
  	}
 
  	/* Create the texture */
-@@ -3603,7 +4291,10 @@ static FNA3D_Texture* D3D11_CreateTextureCube(
+@@ -3603,7 +3688,10 @@ static FNA3D_Texture* D3D11_CreateTextureCube(
  	if (isRenderTarget)
  	{
  		desc.BindFlags |= D3D11_BIND_RENDER_TARGET;
@@ -1203,53 +567,7 @@ index ff10134..9f3e7f1 100644
  	}
 
  	/* Create the texture */
-@@ -5331,23 +6022,32 @@ static uint8_t D3D11_PrepareWindowAttributes(uint32_t *flags)
-      * Give DXVK the same Vulkan entry point used by SDL to create surfaces. */
- #ifdef __ANDROID__
-     const char *loaderName = SDL_GetHint(SDL_HINT_VULKAN_LIBRARY);
--    static void *loader;
-+    const char *requestedLib = (loaderName && *loaderName) ? loaderName : "libvulkan.so";
-+    static void *loader = NULL;
-+    static char loadedLib[512] = { 0 };
-     void *proc = NULL;
--    if (!loader && loaderName && *loaderName) {
--        loader = dlopen(loaderName, RTLD_NOW | RTLD_LOCAL);
--        proc = loader ? dlsym(loader, "vkGetInstanceProcAddr") : NULL;
--        if (!proc && loader) {
--            dlclose(loader);
--            loader = NULL;
-+    if (!loader || SDL_strcmp(loadedLib, requestedLib) != 0) {
-+        void *candidate = NULL;
-+        if (loaderName && *loaderName) {
-+            candidate = dlopen(loaderName, RTLD_NOW | RTLD_LOCAL);
-+            proc = candidate ? dlsym(candidate, "vkGetInstanceProcAddr") : NULL;
-+            if (!proc && candidate) {
-+                dlclose(candidate);
-+                candidate = NULL;
-+            }
-         }
--    }
--    if (!loader) {
--        loader = dlopen("libvulkan.so", RTLD_NOW | RTLD_LOCAL);
--    }
--    if (!proc && loader) {
-+        if (!candidate) {
-+            candidate = dlopen("libvulkan.so", RTLD_NOW | RTLD_LOCAL);
-+            requestedLib = "libvulkan.so";
-+            proc = candidate ? dlsym(candidate, "vkGetInstanceProcAddr") : NULL;
-+        }
-+        if (!proc) return 0;
-+        loader = candidate;
-+        SDL_strlcpy(loadedLib, requestedLib, sizeof(loadedLib));
-+    } else {
-         proc = dlsym(loader, "vkGetInstanceProcAddr");
-+        if (!proc) return 0;
-     }
--    if (!proc) return 0;
-     atomic_store_explicit(&tml_dxvk_real_gipa, (tml_vk_gipa_t)proc, memory_order_release);
-     char address[2 + sizeof(void *) * 2 + 1];
-     SDL_snprintf(address, sizeof(address), "%p", loader);
-@@ -5785,6 +6485,15 @@ static FNA3D_Device* D3D11_CreateDevice(
+@@ -5785,6 +5873,15 @@ static FNA3D_Device* D3D11_CreateDevice(
  		);
  	}
 
@@ -1265,7 +583,7 @@ index ff10134..9f3e7f1 100644
  	IDXGIAdapter1_GetDesc1(renderer->adapter, &adapterDesc);
 
  	/* Load D3D11CreateDevice */
-@@ -5852,7 +6561,14 @@ static FNA3D_Device* D3D11_CreateDevice(
+@@ -5852,7 +5949,14 @@ static FNA3D_Device* D3D11_CreateDevice(
  	 * -flibit
  	 */
  try_create_device:
@@ -1280,7 +598,7 @@ index ff10134..9f3e7f1 100644
  	{
  		res = D3D11CreateDeviceFunc(
  			(driverType == D3D_DRIVER_TYPE_WARP) ? NULL : (IDXGIAdapter*) renderer->adapter,
-@@ -5869,10 +6585,12 @@ try_create_device:
+@@ -5869,10 +5973,12 @@ try_create_device:
  		if (SUCCEEDED(res))
  		{
  			/* It worked! */
@@ -1293,41 +611,7 @@ index ff10134..9f3e7f1 100644
  			break;
  		}
  	}
-@@ -5894,14 +6612,23 @@ try_create_device:
- 		static const IID device1Id = {0x77db970f,0x6276,0x48ba,{0xba,0x28,0x07,0x01,0x43,0xb4,0x39,0x2c}};
- 		static const IID context1Id = {0xbb2c6faa,0xb5fb,0x4082,{0x8e,0x6b,0x38,0x8b,0x8c,0xfa,0x90,0xe1}};
- 		IDXGIDevice1 *dxgiDevice = NULL;
-+		UINT maxFrameLatency = 2;
-+		const char *latencyEnv = SDL_getenv("TML_DXVK_MAX_FRAME_LATENCY");
-+		if (latencyEnv != NULL && latencyEnv[0] != '\0')
-+		{
-+			int parsed = SDL_atoi(latencyEnv);
-+			if (parsed >= 1 && parsed <= 3)
-+			{
-+				maxFrameLatency = (UINT) parsed;
-+			}
-+		}
-
--		/* Keep input from sitting behind DXGI's default three queued frames.
--		 * Set this on the device before creating any swapchains so it also
--		 * applies after resize and to additional windows. */
-+		/* Allow 2 frames in flight by default so CPU and TBDR GPU pipeline overlap
-+		 * cleanly (matching SDL3 GPU Vulkan) while avoiding DXGI's 3-frame input lag. */
- 		res = ID3D11Device_QueryInterface(renderer->device, &device1Id, (void**) &dxgiDevice);
- 		if (SUCCEEDED(res))
- 		{
--			res = IDXGIDevice1_SetMaximumFrameLatency(dxgiDevice, 1);
-+			res = IDXGIDevice1_SetMaximumFrameLatency(dxgiDevice, maxFrameLatency);
- 			IDXGIDevice1_Release(dxgiDevice);
- 		}
- 		if (FAILED(res))
-@@ -5910,12 +6637,60 @@ try_create_device:
- 		}
- 		else
- 		{
--			FNA3D_LogInfo("Android DXVK maximum frame latency: 1");
-+			FNA3D_LogInfo("Android DXVK maximum frame latency: %u", (unsigned) maxFrameLatency);
- 		}
+@@ -5915,7 +6021,55 @@ try_create_device:
 
  		/* Interface availability is independent of the D3D feature level. */
  		res = ID3D11DeviceContext_QueryInterface(renderer->context, &context1Id, (void**) &renderer->context1);
@@ -1384,7 +668,7 @@ index ff10134..9f3e7f1 100644
  	}
  #endif
 
-@@ -5936,7 +6711,20 @@ try_create_device:
+@@ -5936,7 +6090,20 @@ try_create_device:
  	{
  		const char *err = MOJOSHADER_d3d11GetError(NULL);
  		FNA3D_LogError("D3D11_CreateDevice: Failed to create MojoShader context! Error: %s", err ? err : "(unknown)");
@@ -1406,7 +690,7 @@ index ff10134..9f3e7f1 100644
  	}
  	else
  	{
-@@ -5974,6 +6762,9 @@ try_create_device:
+@@ -5974,6 +6141,9 @@ try_create_device:
  	renderer->multiSampleMask = -1; /* AKA 0xFFFFFFFF, ugh -flibit */
  	renderer->topology = (FNA3D_PrimitiveType) -1; /* Force an update */
 
@@ -1416,7 +700,7 @@ index ff10134..9f3e7f1 100644
  	/* Initialize the faux backbuffer */
  	renderer->swapchainDataCapacity = 1;
  	renderer->swapchainDataCount = 0;
-@@ -5992,9 +6783,6 @@ try_create_device:
+@@ -5992,9 +6162,6 @@ try_create_device:
  		presentationParameters->presentationInterval
  	);
 
