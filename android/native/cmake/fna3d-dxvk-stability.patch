@@ -1,5 +1,5 @@
 diff --git a/MojoShader/mojoshader_d3d11.c b/MojoShader/mojoshader_d3d11.c
-index 3b5f5c7..4441774 100644
+index 3b5f5c7..2e7712b 100644
 --- a/MojoShader/mojoshader_d3d11.c
 +++ b/MojoShader/mojoshader_d3d11.c
 @@ -183,8 +183,18 @@ typedef struct MOJOSHADER_d3d11Context
@@ -221,7 +221,12 @@ index 3b5f5c7..4441774 100644
      {
          for (int i = 0; i < vshader->numMaps; i++)
          {
-@@ -1266,7 +1348,7 @@ int MOJOSHADER_d3d11ProgramReady(
+@@ -1261,12 +1343,10 @@ int MOJOSHADER_d3d11ProgramReady(
+             set_error("Vertex shader was not found, did you call d3d11CompileVertexShader?");
+             return -1;
+         } // if
+-
+-        ctx->vertexNeedsBound = 0;
      } // if
 
      // Pixel shader...
@@ -230,7 +235,14 @@ index 3b5f5c7..4441774 100644
      {
          // Is there already a mapping for the current vertex shader?
          for (int i = 0; i < pshader->numMaps; i++)
-@@ -1304,15 +1386,32 @@ int MOJOSHADER_d3d11ProgramReady(
+@@ -1297,22 +1377,39 @@ int MOJOSHADER_d3d11ProgramReady(
+             pshader->shaderMaps[pshader->numMaps].val = realPS;
+             pshader->numMaps++;
+         } // if
+-
+-        ctx->pixelNeedsBound = 0;
+     } // if
+
      // Set shader state at the end, in case of errors above
      if (realVS != NULL)
      {
@@ -249,6 +261,7 @@ index 3b5f5c7..4441774 100644
 +            ctx->boundVSUbo = vshader->ubo;
 +        } // if
 +        ctx->boundVSHash = inputLayoutHash;
++        ctx->vertexNeedsBound = 0;
      } // if
      if (realPS != NULL)
      {
@@ -266,11 +279,12 @@ index 3b5f5c7..4441774 100644
 +                                                     &pshader->ubo);
 +            ctx->boundPSUbo = pshader->ubo;
 +        } // if
++        ctx->pixelNeedsBound = 0;
      } // if
      return 0;
  } // MOJOSHADER_d3d11ProgramReady
 diff --git a/src/FNA3D_Driver_D3D11.c b/src/FNA3D_Driver_D3D11.c
-index ff10134..b568f38 100644
+index ff10134..9f3e7f1 100644
 --- a/src/FNA3D_Driver_D3D11.c
 +++ b/src/FNA3D_Driver_D3D11.c
 @@ -69,58 +69,661 @@
@@ -1000,7 +1014,7 @@ index ff10134..b568f38 100644
 +		renderer->prevDstRect.x + renderer->prevDstRect.w >= drawableWidth &&
 +		renderer->prevDstRect.y + renderer->prevDstRect.h >= drawableHeight)
 +	{
-+		if (renderer->context1 != NULL)
++		if (renderer->context1 != NULL && renderer->allowDiscardColorTargets)
 +		{
 +			ID3D11DeviceContext1_DiscardView(
 +				renderer->context1,
@@ -1021,32 +1035,7 @@ index ff10134..b568f38 100644
  	ID3D11DeviceContext_OMSetRenderTargets(
  		renderer->context,
  		1,
-@@ -1696,11 +2333,24 @@ static void D3D11_SwapBuffers(
- 	{
- 		presentFlags = 0;
- 	}
-+#if defined(__ANDROID__) && defined(FNA3D_DXVK_NATIVE)
-+	/* Release ctxLock across blocking Present() so background content texture uploads
-+	 * are not stalled behind VSync or GPU frame-latency waits. DXVK protects its own
-+	 * immediate context internally. */
-+	SDL_UnlockMutex(renderer->ctxLock);
- 	IDXGISwapChain_Present(
- 		swapchainData->swapchain,
- 		renderer->syncInterval,
- 		presentFlags
- 	);
-+	SDL_LockMutex(renderer->ctxLock);
-+#else
-+	IDXGISwapChain_Present(
-+		swapchainData->swapchain,
-+		renderer->syncInterval,
-+		presentFlags
-+	);
-+#endif
-
- 	/* Bind the faux-backbuffer now, in case DXGI unsets target state */
- 	renderer->numRenderTargets = 0;
-@@ -2570,44 +3220,71 @@ static void D3D11_SetRenderTargets(
+@@ -2570,44 +3207,71 @@ static void D3D11_SetRenderTargets(
  	}
 
  	/* Update depth stencil buffer */
@@ -1087,8 +1076,7 @@ index ff10134..b568f38 100644
 +			renderer->currentDepthFormat == nextDepthFormat
 +		);
 +		if (sameTargets)
- 		{
--			ID3D11DeviceContext1_DiscardView(renderer->context1, (ID3D11View*) views[i]);
++		{
 +			for (i = 0; i < numRenderTargets; i += 1)
 +			{
 +				if (renderer->renderTargetViews[i] != views[i])
@@ -1097,13 +1085,13 @@ index ff10134..b568f38 100644
 +					break;
 +				}
 +			}
- 		}
--		if (renderer->depthStencilView != NULL)
++		}
 +		if (sameTargets && preserveTargetContents)
  		{
--			ID3D11DeviceContext1_DiscardView(renderer->context1, (ID3D11View*) renderer->depthStencilView);
+-			ID3D11DeviceContext1_DiscardView(renderer->context1, (ID3D11View*) views[i]);
 +			return;
-+		}
+ 		}
+-		if (renderer->depthStencilView != NULL)
 +		renderer->depthStencilView = nextDepthView;
 +		renderer->currentDepthFormat = nextDepthFormat;
 +
@@ -1115,7 +1103,8 @@ index ff10134..b568f38 100644
 +		 * Guard color discards on Adreno 8xx proprietary / Compatible Mode and skip
 +		 * redundant same-target rebinds to avoid mid-frame wipes or GMEM artifacts. */
 +		if (!preserveTargetContents && !sameTargets && renderer->context1 != NULL)
-+		{
+ 		{
+-			ID3D11DeviceContext1_DiscardView(renderer->context1, (ID3D11View*) renderer->depthStencilView);
 +			if (renderer->allowDiscardColorTargets)
 +			{
 +				for (i = 0; i < numRenderTargets; i += 1)
@@ -1150,7 +1139,7 @@ index ff10134..b568f38 100644
 
  	/* Remember color attachments */
  	SDL_memcpy(renderer->renderTargetViews, views, sizeof(views));
-@@ -2789,6 +3466,7 @@ static void D3D11_INTERNAL_CreateSwapChain(
+@@ -2789,6 +3453,7 @@ static void D3D11_INTERNAL_CreateSwapChain(
  				res
  			);
  		}
@@ -1158,7 +1147,7 @@ index ff10134..b568f38 100644
  	}
 
  	/* Set colorspace, if applicable */
-@@ -2980,10 +3658,30 @@ static void D3D11_INTERNAL_CreateBackbuffer(
+@@ -2980,10 +3645,30 @@ static void D3D11_INTERNAL_CreateBackbuffer(
  				ID3D11DeviceContext_Flush(renderer->context);
 
  				/* Purge shadow state. This sucks. -kg */
@@ -1190,7 +1179,7 @@ index ff10134..b568f38 100644
 
  				D3D11_INTERNAL_CreateSwapChain(
  					renderer,
-@@ -3464,7 +4162,10 @@ static FNA3D_Texture* D3D11_CreateTexture2D(
+@@ -3464,7 +4149,10 @@ static FNA3D_Texture* D3D11_CreateTexture2D(
  	if (isRenderTarget)
  	{
  		desc.BindFlags |= D3D11_BIND_RENDER_TARGET;
@@ -1202,7 +1191,7 @@ index ff10134..b568f38 100644
  	}
 
  	/* Create the texture */
-@@ -3603,7 +4304,10 @@ static FNA3D_Texture* D3D11_CreateTextureCube(
+@@ -3603,7 +4291,10 @@ static FNA3D_Texture* D3D11_CreateTextureCube(
  	if (isRenderTarget)
  	{
  		desc.BindFlags |= D3D11_BIND_RENDER_TARGET;
@@ -1214,7 +1203,7 @@ index ff10134..b568f38 100644
  	}
 
  	/* Create the texture */
-@@ -5331,23 +6035,32 @@ static uint8_t D3D11_PrepareWindowAttributes(uint32_t *flags)
+@@ -5331,23 +6022,32 @@ static uint8_t D3D11_PrepareWindowAttributes(uint32_t *flags)
       * Give DXVK the same Vulkan entry point used by SDL to create surfaces. */
  #ifdef __ANDROID__
      const char *loaderName = SDL_GetHint(SDL_HINT_VULKAN_LIBRARY);
@@ -1260,7 +1249,7 @@ index ff10134..b568f38 100644
      atomic_store_explicit(&tml_dxvk_real_gipa, (tml_vk_gipa_t)proc, memory_order_release);
      char address[2 + sizeof(void *) * 2 + 1];
      SDL_snprintf(address, sizeof(address), "%p", loader);
-@@ -5785,6 +6498,15 @@ static FNA3D_Device* D3D11_CreateDevice(
+@@ -5785,6 +6485,15 @@ static FNA3D_Device* D3D11_CreateDevice(
  		);
  	}
 
@@ -1276,7 +1265,7 @@ index ff10134..b568f38 100644
  	IDXGIAdapter1_GetDesc1(renderer->adapter, &adapterDesc);
 
  	/* Load D3D11CreateDevice */
-@@ -5852,7 +6574,14 @@ static FNA3D_Device* D3D11_CreateDevice(
+@@ -5852,7 +6561,14 @@ static FNA3D_Device* D3D11_CreateDevice(
  	 * -flibit
  	 */
  try_create_device:
@@ -1291,7 +1280,7 @@ index ff10134..b568f38 100644
  	{
  		res = D3D11CreateDeviceFunc(
  			(driverType == D3D_DRIVER_TYPE_WARP) ? NULL : (IDXGIAdapter*) renderer->adapter,
-@@ -5869,10 +6598,12 @@ try_create_device:
+@@ -5869,10 +6585,12 @@ try_create_device:
  		if (SUCCEEDED(res))
  		{
  			/* It worked! */
@@ -1304,7 +1293,7 @@ index ff10134..b568f38 100644
  			break;
  		}
  	}
-@@ -5894,14 +6625,23 @@ try_create_device:
+@@ -5894,14 +6612,23 @@ try_create_device:
  		static const IID device1Id = {0x77db970f,0x6276,0x48ba,{0xba,0x28,0x07,0x01,0x43,0xb4,0x39,0x2c}};
  		static const IID context1Id = {0xbb2c6faa,0xb5fb,0x4082,{0x8e,0x6b,0x38,0x8b,0x8c,0xfa,0x90,0xe1}};
  		IDXGIDevice1 *dxgiDevice = NULL;
@@ -1332,7 +1321,7 @@ index ff10134..b568f38 100644
  			IDXGIDevice1_Release(dxgiDevice);
  		}
  		if (FAILED(res))
-@@ -5910,12 +6650,60 @@ try_create_device:
+@@ -5910,12 +6637,60 @@ try_create_device:
  		}
  		else
  		{
@@ -1395,7 +1384,7 @@ index ff10134..b568f38 100644
  	}
  #endif
 
-@@ -5936,7 +6724,20 @@ try_create_device:
+@@ -5936,7 +6711,20 @@ try_create_device:
  	{
  		const char *err = MOJOSHADER_d3d11GetError(NULL);
  		FNA3D_LogError("D3D11_CreateDevice: Failed to create MojoShader context! Error: %s", err ? err : "(unknown)");
@@ -1417,7 +1406,7 @@ index ff10134..b568f38 100644
  	}
  	else
  	{
-@@ -5974,6 +6775,9 @@ try_create_device:
+@@ -5974,6 +6762,9 @@ try_create_device:
  	renderer->multiSampleMask = -1; /* AKA 0xFFFFFFFF, ugh -flibit */
  	renderer->topology = (FNA3D_PrimitiveType) -1; /* Force an update */
 
@@ -1427,7 +1416,7 @@ index ff10134..b568f38 100644
  	/* Initialize the faux backbuffer */
  	renderer->swapchainDataCapacity = 1;
  	renderer->swapchainDataCount = 0;
-@@ -5992,9 +6796,6 @@ try_create_device:
+@@ -5992,9 +6783,6 @@ try_create_device:
  		presentationParameters->presentationInterval
  	);
 
