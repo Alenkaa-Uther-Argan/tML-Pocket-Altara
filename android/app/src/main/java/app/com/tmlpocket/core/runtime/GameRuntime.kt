@@ -617,6 +617,9 @@ object GameRuntime {
             "DXVK_CONFIG",
             "DXVK_LOG_LEVEL",
             "DXVK_LOG_PATH",
+            "TML_DXVK_DISCARD_TARGETS",
+            "TML_DXVK_DISCARD_DEPTH",
+            "TML_DXVK_MAX_FRAME_LATENCY",
             "TML_VULKAN_GLES_FALLBACK",
             "TML_VULKAN_DRIVER_ID",
             "FNA3D_VULKAN_FORCE_MAILBOX_VSYNC",
@@ -879,16 +882,24 @@ object GameRuntime {
                 }
             } else if (staged.backend == RendererBackend.DXVK) {
                 var effectiveDriver = "system"
+                // DXVK owns Vulkan presentation directly (no SwappyVk integration).
+                setEnvironment("TML_PERF_SWAPPY_VK", "0")
                 if (selectedDriver != "system") {
                     if (enableTurnip(context, preferences, selectedDriver, dxvk = true)) {
                         effectiveDriver = safeDriverId
-                        setEnvironment("TML_PERF_SWAPPY_VK", "0")
-                        setEnvironment("DXVK_CONFIG", RendererLaunchEnvironment.dxvkTurnipConfig())
                         if (wantTurbo) TurnipDriver.setGpuTurbo(true)
-                        Log.i(TAG, "DXVK Vulkan driver: $selectedDriver (tilerMode=false, shaderCache=foz, gpuTurbo=$wantTurbo)")
+                        Log.i(TAG, "DXVK Vulkan driver: $selectedDriver (shaderCache=foz, gpuTurbo=$wantTurbo)")
                     } else Log.w(TAG, "DXVK Vulkan driver '$selectedDriver' unavailable; requesting system Vulkan")
                 }
+                // Without SwappyVk, prefer triple-buffered MAILBOX presentation in DXVK to avoid
+                // hard-FIFO 60->30 FPS cliffs and HyperOS 60 Hz FIFO throttling.
+                setEnvironment("TML_VULKAN_MAILBOX", "1")
+                setEnvironment("FNA3D_VULKAN_FORCE_MAILBOX_VSYNC", "1")
+                val useTurnipTilerOverride = effectiveDriver != "system" && TurnipDriver.isAdrenoDevice
+                val dxvkConfig = RendererLaunchEnvironment.dxvkConfig(useTurnip = useTurnipTilerOverride)
+                setEnvironment("DXVK_CONFIG", dxvkConfig)
                 setEnvironment("TML_VULKAN_DRIVER_ID", effectiveDriver)
+                Log.i(TAG, "Effective Vulkan driver: $effectiveDriver (DXVK_CONFIG=$dxvkConfig)")
                 check(!shouldBlockSystemDxvk(effectiveDriver, supportsSystemVulkan13(context))) {
                     "DXVK requires Vulkan 1.3+ (system driver is older); use OpenGL/ANGLE or Turnip on Adreno"
                 }

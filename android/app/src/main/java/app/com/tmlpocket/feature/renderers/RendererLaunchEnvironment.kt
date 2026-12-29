@@ -9,7 +9,23 @@ object RendererLaunchEnvironment {
     private const val DEFAULT_MOBILEGLUES_CONFIG =
         """{"enableANGLE":0,"enableNoError":0,"maxGlslCacheSize":64}"""
 
-    fun dxvkTurnipConfig(): String = TURNIP_DXVK_CONFIG
+    fun dxvkConfig(
+        useTurnip: Boolean,
+        cpuCores: Int = Runtime.getRuntime().availableProcessors(),
+    ): String = buildList {
+        val compilerThreads = if (cpuCores <= 6) 2 else 3
+        add("dxvk.numCompilerThreads = $compilerThreads")
+        add("dxvk.enableGraphicsPipelineLibrary = Auto")
+        // Cap allocation chunk slabs at 32 MiB (down from 128 MiB default) so modded
+        // Terraria does not waste 200+ MiB of RAM and trigger Android lmkd kills.
+        add("dxvk.maxChunkSize = 32")
+        if (useTurnip) {
+            add(TURNIP_DXVK_CONFIG)
+        }
+    }.joinToString("; ")
+
+    fun dxvkTurnipConfig(cpuCores: Int = Runtime.getRuntime().availableProcessors()): String =
+        dxvkConfig(useTurnip = true, cpuCores = cpuCores)
 
     fun forRenderer(
         renderer: StagedRenderer?,

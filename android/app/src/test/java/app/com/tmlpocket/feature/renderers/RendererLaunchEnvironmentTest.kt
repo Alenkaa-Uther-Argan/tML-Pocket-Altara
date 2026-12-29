@@ -26,7 +26,20 @@ class RendererLaunchEnvironmentTest {
         val diag = RendererLaunchEnvironment.forRenderer(staged, cacheRoot = cacheDir, diagnostics = true)
         assertEquals("info", diag["DXVK_LOG_LEVEL"])
         assertFalse(diag.containsKey("DXVK_CONFIG"))
-        assertEquals("dxvk.tilerMode = False", RendererLaunchEnvironment.dxvkTurnipConfig())
+
+        assertEquals(
+            "dxvk.numCompilerThreads = 2; dxvk.enableGraphicsPipelineLibrary = Auto; dxvk.maxChunkSize = 32",
+            RendererLaunchEnvironment.dxvkConfig(useTurnip = false, cpuCores = 6),
+        )
+        assertEquals(
+            "dxvk.numCompilerThreads = 3; dxvk.enableGraphicsPipelineLibrary = Auto; dxvk.maxChunkSize = 32",
+            RendererLaunchEnvironment.dxvkConfig(useTurnip = false, cpuCores = 8),
+        )
+        assertEquals(
+            "dxvk.numCompilerThreads = 3; dxvk.enableGraphicsPipelineLibrary = Auto; dxvk.maxChunkSize = 32; dxvk.tilerMode = False",
+            RendererLaunchEnvironment.dxvkConfig(useTurnip = true, cpuCores = 8),
+        )
+        assertTrue(RendererLaunchEnvironment.dxvkTurnipConfig(cpuCores = 8).contains("dxvk.tilerMode = False"))
     }
 
     @Test
