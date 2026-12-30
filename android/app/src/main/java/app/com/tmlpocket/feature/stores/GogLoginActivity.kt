@@ -130,13 +130,16 @@ class GogLoginActivity : ComponentActivity() {
         }
         browser.webViewClient = object : WebViewClient() {
             override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
-                val domain = Uri.parse(url).host
+                val uri = Uri.parse(url)
+                if (!isFinishing && browser.visibility == View.VISIBLE && callback.handle(uri)) return
+                val domain = uri.host
                 host.text = domain
                 header.visibility = if (domain in setOf("auth.gog.com", "login.gog.com")) View.GONE else View.VISIBLE
                 loading.visibility = View.VISIBLE
             }
             override fun onPageFinished(view: WebView, url: String) {
                 val uri = Uri.parse(url)
+                if (!isFinishing && browser.visibility == View.VISIBLE && callback.handle(uri)) return
                 if (uri.scheme == "https" && uri.host == "login.gog.com") {
                     view.evaluateJavascript(loginLayout(colors)) {
                         if (view.url == url) loading.visibility = View.GONE

@@ -205,8 +205,11 @@ pub fn read_atlas_regions(unity: &UnityResources) -> ConvResult<Regions> {
                 if mode > 1 {
                     break;
                 }
-                let frames = (ceil_divide(width * divisor, frame_width) as usize)
-                    * (ceil_divide(height * divisor, frame_height) as usize);
+                let Some(frames) = (ceil_divide(width * divisor, frame_width) as usize)
+                    .checked_mul(ceil_divide(height * divisor, frame_height) as usize)
+                else {
+                    break;
+                };
                 if frames > (blob.bytes.len() - blob.pos) / if mode == 1 { 12 } else { 8 } {
                     break;
                 }

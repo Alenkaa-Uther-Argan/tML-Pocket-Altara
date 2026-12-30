@@ -190,12 +190,16 @@ fn log_msg(prio: c_int, msg: &str) {
 
 struct LoaderState {
     loader_handle: *mut c_void,
+    loaded_driver_dir: Option<String>,
+    loaded_library_name: Option<String>,
 }
 
 unsafe impl Send for LoaderState {}
 
 static LOADER_LOCK: Mutex<LoaderState> = Mutex::new(LoaderState {
     loader_handle: ptr::null_mut(),
+    loaded_driver_dir: None,
+    loaded_library_name: None,
 });
 
 static TURNIP_PROC: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
@@ -593,7 +597,20 @@ pub unsafe extern "C" fn rs_turnip_prepare(
                 return false;
             }
             state.loader_handle = handle;
+            state.loaded_driver_dir = Some(drv_dir.to_string());
+            state.loaded_library_name = Some(soname.to_string());
             TURNIP_PROC.store(proc_ptr, Ordering::Release);
+        } else if state.loaded_driver_dir.as_deref() != Some(drv_dir)
+            || state.loaded_library_name.as_deref() != Some(soname)
+        {
+            log_msg(
+                ANDROID_LOG_WARN,
+                &format!(
+                    "Ignoring mismatched Turnip driver request ({drv_dir}/{soname}); already loaded ({:?}/{:?})",
+                    state.loaded_driver_dir, state.loaded_library_name
+                ),
+            );
+            return false;
         }
     }
 

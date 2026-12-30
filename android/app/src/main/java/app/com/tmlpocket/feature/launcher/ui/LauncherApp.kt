@@ -388,7 +388,13 @@ private fun RustCustomResolutionDialog(ui: LauncherUi, onDismiss: () -> Unit) {
         title = { Text(ui.t("Custom resolution")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(ui.t("Width 640–3840, height 480–2160 (landscape, width ≥ height). Applies on next launch."), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    ui.t("Width 640–3840, height 480–2160 (landscape, width ≥ height). Applies on next launch.")
+                        .replace("640", LauncherSettings.MIN_CUSTOM_RESOLUTION_WIDTH.toString())
+                        .replace("480", LauncherSettings.MIN_CUSTOM_RESOLUTION_HEIGHT.toString()),
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(draftW, { draftW = it.filter(Char::isDigit).take(4) }, Modifier.weight(1f), singleLine = true, label = { Text(ui.t("Width")) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                     Text("×", fontSize = 16.sp)
@@ -399,7 +405,13 @@ private fun RustCustomResolutionDialog(ui: LauncherUi, onDismiss: () -> Unit) {
                         LauncherButton(onClick = { draftW = w0.toString(); draftH = h0.toString() }) { Text("${w0}×${h0}", fontSize = 11.sp) }
                     }
                 }
-                if (!valid) Text(ui.t("Enter a valid landscape resolution (640×480 to 3840×2160, width ≥ height)."), fontSize = 11.sp, color = MaterialTheme.colorScheme.error)
+                if (!valid) Text(
+                    ui.t("Enter a valid landscape resolution (640×480 to 3840×2160, width ≥ height).")
+                        .replace("640", LauncherSettings.MIN_CUSTOM_RESOLUTION_WIDTH.toString())
+                        .replace("480", LauncherSettings.MIN_CUSTOM_RESOLUTION_HEIGHT.toString()),
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.error,
+                )
             }
         },
         dismissButton = { TextButton(onClick = { if (!saving) onDismiss() }) { Text(ui.t("Cancel")) } },

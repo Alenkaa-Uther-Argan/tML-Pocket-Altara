@@ -18,6 +18,7 @@ import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.io.InterruptedIOException
 import java.io.InputStream
 import java.nio.file.Files
@@ -40,6 +41,8 @@ object AssetBootstrap {
     private const val DOWNLOAD_REQUIRED_ANY = "Please download the .NET 10 or .NET 11 runtime first"
     private const val DOWNLOAD_REQUIRED_NET10 = "Download .NET 10 in Settings → Game and runtime"
     private const val DOWNLOAD_REQUIRED_NET11 = "Download .NET 11 in Settings → Game and runtime"
+    private const val MAX_RUNTIME_ENTRY_BYTES = 64L * 1024L * 1024L
+    private const val MAX_RUNTIME_TOTAL_BYTES = 256L * 1024L * 1024L
 
     private fun hasBundledArchive(context: Context, runtime: DotnetRuntime): Boolean =
         runCatching { context.assets.open(runtime.archive).close() }.isSuccess
@@ -153,6 +156,8 @@ object AssetBootstrap {
                         }
                     }
                     // Ranged downloads contain local ZIP records without a central directory.
+                    var totalExtracted = 0L
+                    val buffer = ByteArray(32 * 1024)
                     ZipInputStream(archive.inputStream().buffered()).use { zip ->
                         while (true) {
                             if (cancelled()) throw InterruptedIOException("Cancelled")
@@ -160,9 +165,20 @@ object AssetBootstrap {
                             val relative = required[entry.name] ?: continue
                             val file = File(staging, relative)
                             file.parentFile?.mkdirs()
+                            var entryBytes = 0L
                             file.outputStream().use { out ->
                                 if (relative == runtime.cryptoLibrary) Os.fchmod(out.fd, cryptoLibraryMode)
-                                zip.copyTo(out)
+                                while (true) {
+                                    if (cancelled()) throw InterruptedIOException("Cancelled")
+                                    val read = zip.read(buffer)
+                                    if (read < 0) break
+                                    entryBytes += read
+                                    totalExtracted += read
+                                    if (entryBytes > MAX_RUNTIME_ENTRY_BYTES || totalExtracted > MAX_RUNTIME_TOTAL_BYTES) {
+                                        throw IOException("The extracted .NET runtime exceeded the maximum allowed size.")
+                                    }
+                                    out.write(buffer, 0, read)
+                                }
                             }
                             if (relative.endsWith(".so") && relative != runtime.cryptoLibrary) {
                                 check(file.setExecutable(true, true))

@@ -1,5 +1,6 @@
 #include <jni.h>
 #include <lz4.h>
+#include "../include/jni_utf8.hpp"
 
 extern "C" {
 typedef int (*RsProgressFn)(const char *stage, int current, int total, void *userdata);
@@ -24,7 +25,7 @@ struct JniProgressCtx {
 int jni_progress_cb(const char *stage, int current, int total, void *userdata)
 {
     auto *ctx = static_cast<JniProgressCtx *>(userdata);
-    jstring label = ctx->env->NewStringUTF(stage);
+    jstring label = mobile_launcher::jni::utf8_to_jstring(ctx->env, stage ? stage : "");
     if (label == nullptr) {
         return -1;
     }
@@ -38,13 +39,8 @@ int jni_progress_cb(const char *stage, int current, int total, void *userdata)
 
 void throw_io_exception(JNIEnv *env, const char *message)
 {
-    if (!env->ExceptionCheck()) {
-        jclass cls = env->FindClass("java/io/IOException");
-        if (cls != nullptr) {
-            env->ThrowNew(cls, message ? message : "Mobile Terraria conversion failed");
-            env->DeleteLocalRef(cls);
-        }
-    }
+    mobile_launcher::jni::throw_exception_utf8(
+        env, "java/io/IOException", message, "Mobile Terraria conversion failed");
 }
 }  // namespace
 
@@ -68,14 +64,13 @@ Java_app_com_tmlpocket_feature_installation_MobileTerrariaConverter_convertNativ
         return nullptr;
     }
 
-    const char *ws_chars = env->GetStringUTFChars(workspace, nullptr);
-    if (ws_chars == nullptr) {
+    const std::string ws_utf8 = mobile_launcher::jni::jstring_to_utf8(env, workspace);
+    if (ws_utf8.empty()) {
         throw_io_exception(env, "Unable to read converter path");
         return nullptr;
     }
-    const char *out_chars = env->GetStringUTFChars(output, nullptr);
-    if (out_chars == nullptr) {
-        env->ReleaseStringUTFChars(workspace, ws_chars);
+    const std::string out_utf8 = mobile_launcher::jni::jstring_to_utf8(env, output);
+    if (out_utf8.empty()) {
         throw_io_exception(env, "Unable to read converter path");
         return nullptr;
     }
@@ -83,10 +78,7 @@ Java_app_com_tmlpocket_feature_installation_MobileTerrariaConverter_convertNativ
     JniProgressCtx ctx{env, callback, update};
     char *report = nullptr;
     char *error = nullptr;
-    const int rc = rs_terraria_convert(ws_chars, out_chars, mode, jni_progress_cb, &ctx, &report, &error);
-
-    env->ReleaseStringUTFChars(output, out_chars);
-    env->ReleaseStringUTFChars(workspace, ws_chars);
+    const int rc = rs_terraria_convert(ws_utf8.c_str(), out_utf8.c_str(), mode, jni_progress_cb, &ctx, &report, &error);
 
     if (rc != 0) {
         throw_io_exception(env, error);
@@ -95,7 +87,7 @@ Java_app_com_tmlpocket_feature_installation_MobileTerrariaConverter_convertNativ
         return nullptr;
     }
 
-    jstring result = env->NewStringUTF(report ? report : "");
+    jstring result = mobile_launcher::jni::utf8_to_jstring(env, report ? report : "");
     rs_terraria_free_string(report);
     rs_terraria_free_string(error);
     return result;

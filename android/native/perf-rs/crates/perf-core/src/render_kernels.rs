@@ -2227,8 +2227,14 @@ mod neon {
             vdupq_n_f32(p.sun_b),
         );
         let zero_vec = float32x4x3_t(vdupq_n_f32(0.0), vdupq_n_f32(0.0), vdupq_n_f32(0.0));
-        let sky_end = (p.world_surface + 1).min(p.area_bottom).min(max_y_in_world);
-        let ug_end = (p.underworld_layer + 1)
+        let sky_end = p
+            .world_surface
+            .saturating_add(1)
+            .min(p.area_bottom)
+            .min(max_y_in_world);
+        let ug_end = p
+            .underworld_layer
+            .saturating_add(1)
             .min(p.area_bottom)
             .min(max_y_in_world);
 

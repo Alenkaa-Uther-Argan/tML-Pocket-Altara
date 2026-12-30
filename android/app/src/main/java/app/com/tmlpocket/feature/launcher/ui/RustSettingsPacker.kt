@@ -464,7 +464,16 @@ internal object RustSettingsPacker {
 
         val driversPanel = PanelOut(title = ui.t("Game Rendering"))
         if (supportsAstc) {
-            val astc = p.optBoolean("textureMemorySaving", false)
+            val deviceInfo = ui.state.optJSONObject("deviceInfo")
+            val totalRamMiB = (deviceInfo?.optInt("totalRamMiB", ui.state.optInt("deviceTotalRamMiB", 0)) ?: ui.state.optInt("deviceTotalRamMiB", 0)).toLong()
+            val recTier = deviceInfo?.optString("recommendedEngineTier").orEmpty().ifBlank { "mid" }
+            val astc = GameRuntime.resolveTextureMemorySaving(
+                preferences = p,
+                supportsAstc = supportsAstc,
+                recommendedTier = recTier,
+                totalRamMiB = totalRamMiB,
+                is64Bit = Process.is64Bit(),
+            ).enabled
             driversPanel.blocks.add(BlockOut.ToggleRow(ui.t("Save texture memory (Experimental)"), ui.t("Compresses game and mod textures on devices that support ASTC. First launch may be slower and some texture detail may change. Applies after restarting the game."), astc, action = "pref.bool:textureMemorySaving=${if (astc) 0 else 1}"))
             val disk = p.optBoolean("textureOriginalsOnDisk", true)
             driversPanel.blocks.add(BlockOut.ToggleRow(ui.t("Store texture backups on disk (Experimental)"), checked = disk, action = "pref.bool:textureOriginalsOnDisk=${if (disk) 0 else 1}"))

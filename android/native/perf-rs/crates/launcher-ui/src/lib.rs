@@ -229,7 +229,7 @@ pub unsafe extern "C" fn tml_ui_render_frame(engine: *mut RustUiEngine, rebuild_
     if !e.renderer.is_ready() {
         return;
     }
-    if rebuild_layout != 0 {
+    if rebuild_layout != 0 || e.atlas.take_mid_frame_reset() {
         let w = e.renderer.width as f32;
         let h = e.renderer.height as f32;
         let d = e.renderer.density;
@@ -336,7 +336,10 @@ pub unsafe extern "C" fn tml_ui_poll_action(
         return 0;
     };
     let bytes = act.as_bytes();
-    let n = bytes.len().min(capacity as usize);
+    let mut n = bytes.len().min(capacity as usize);
+    while n > 0 && !act.is_char_boundary(n) {
+        n -= 1;
+    }
     core::ptr::copy_nonoverlapping(bytes.as_ptr(), out_buf, n);
     n as i32
 }
@@ -344,6 +347,21 @@ pub unsafe extern "C" fn tml_ui_poll_action(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn poll_action_truncates_on_utf8_char_boundary() {
+        let mut engine = RustUiEngine::new(3.0);
+        engine
+            .controller
+            .actions
+            .push_back("saves.select:🔥Hero".to_string());
+        let mut buf = [0u8; 15]; // 13 ASCII bytes ("saves.select:") + 2 bytes into 4-byte emoji
+        let n = unsafe {
+            tml_ui_poll_action(&mut engine as *mut RustUiEngine, buf.as_mut_ptr(), buf.len() as i32)
+        };
+        assert_eq!(n, 13);
+        assert_eq!(core::str::from_utf8(&buf[..n as usize]).unwrap(), "saves.select:");
+    }
 
     #[test]
     fn engine_builds_home_and_dotnet_frames_cleanly() {

@@ -8,6 +8,7 @@ import java.util.zip.ZipOutputStream
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -33,6 +34,9 @@ class LauncherReleaseTest {
         val files = assets("notes.txt", "arm64.apk")
         files.getJSONObject(1).put("browser_download_url", "http://example.org/arm64.apk")
         assertNull(LauncherRelease.selectApkAsset(files, listOf("arm64-v8a"), false))
+        assertTrue(LauncherRelease.isAllowedGitHubHost("github.com"))
+        assertTrue(LauncherRelease.isAllowedGitHubHost("objects.githubusercontent.com"))
+        assertFalse(LauncherRelease.isAllowedGitHubHost("attacker.example"))
     }
 
     @Test fun verifiesCompleteApkAndRejectsTruncatedOrInvalidArchives() {

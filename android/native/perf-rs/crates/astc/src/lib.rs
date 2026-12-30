@@ -929,6 +929,14 @@ pub unsafe extern "C" fn TmlAstc_CreateEncoder(
                             break;
                         };
                         let path = entry.path();
+                        if path
+                            .file_name()
+                            .and_then(|n| n.to_str())
+                            .map_or(false, |n| n.ends_with(".ta6.tmp"))
+                        {
+                            legacy_files.push(path);
+                            continue;
+                        }
                         match cache::entry_hash_len(&path) {
                             Some(8 | 16) => legacy_files.push(path),
                             Some(32) => {
@@ -1083,7 +1091,6 @@ pub unsafe extern "C" fn TmlAstc_Encode(
     let tile_count = ((width as usize + BLOCK_DIM - 1) / BLOCK_DIM)
         * ((height as usize + BLOCK_DIM - 1) / BLOCK_DIM);
     let blk_size = tile_count * 16;
-    *block_size = blk_size;
     if blk_size + size_of::<TmlAstcOriginal>() >= rgba_size {
         return ptr::null_mut();
     }
@@ -1092,7 +1099,6 @@ pub unsafe extern "C" fn TmlAstc_Encode(
     if blocks_ptr.is_null() {
         return ptr::null_mut();
     }
-    *blocks = blocks_ptr;
 
     let enc = &*encoder;
     let rgba_slice = slice::from_raw_parts(rgba as *const u8, rgba_size);
@@ -1110,6 +1116,8 @@ pub unsafe extern "C" fn TmlAstc_Encode(
             zipped,
         );
         if let Some(data) = data {
+            *blocks = blocks_ptr;
+            *block_size = blk_size;
             Box::into_raw(Box::new(TmlAstcOriginal {
                 width,
                 height,
@@ -1119,6 +1127,7 @@ pub unsafe extern "C" fn TmlAstc_Encode(
             // Returning no ASTC handle keeps the original RGBA8 texture in FNA3D.
             free(blocks_ptr as *mut c_void);
             *blocks = ptr::null_mut();
+            *block_size = 0;
             ptr::null_mut()
         }
     };

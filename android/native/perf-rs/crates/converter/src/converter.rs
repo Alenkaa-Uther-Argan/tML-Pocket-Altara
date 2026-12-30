@@ -203,6 +203,7 @@ fn decode_fsb(workspace: &Path, fsb: &[u8]) -> ConvResult<Audio> {
     require(rc == 0, "Could not decode FSB5 audio")?;
     require(
         channels > 0
+            && rate > 0
             && !ctx.samples.is_empty()
             && ctx.samples.len() % ((channels as usize) * 2) == 0,
         "Truncated PCM frames",

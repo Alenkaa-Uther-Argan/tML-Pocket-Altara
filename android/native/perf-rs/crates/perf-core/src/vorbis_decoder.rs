@@ -206,13 +206,18 @@ fn fill_pcm16_chunk<B: VorbisBackend>(
     let mut hole_retries = 0u32;
     let mut wraps = 0u32;
     let target_loop_start = loop_start.max(0);
+    let effective_loop_end = if loop_end > target_loop_start {
+        loop_end
+    } else {
+        0
+    };
 
     while written < total_len {
         let mut to_read = total_len - written;
 
-        if loop_end > 0 {
+        if effective_loop_end > 0 {
             let cur_pcm = backend.pcm_tell();
-            if cur_pcm >= loop_end {
+            if cur_pcm >= effective_loop_end {
                 if wraps >= MAX_LOOP_WRAPS_PER_CHUNK {
                     dst[written..].fill(0);
                     return total_len as i32;
@@ -225,7 +230,7 @@ fn fill_pcm16_chunk<B: VorbisBackend>(
                 continue;
             }
             if cur_pcm >= 0 {
-                let remaining_frames = (loop_end - cur_pcm) as u64;
+                let remaining_frames = (effective_loop_end - cur_pcm) as u64;
                 let max_before_loop = remaining_frames.saturating_mul(frame_bytes as u64);
                 if max_before_loop < (to_read as u64) {
                     to_read = (max_before_loop as usize).max(frame_bytes);
@@ -331,8 +336,8 @@ pub unsafe extern "C" fn tml_vorbis_open(
             }
         }
         let (ls, le) = parse_loop_tags(raw_comments);
-        loop_start = ls;
-        loop_end = le;
+        loop_start = ls.max(0);
+        loop_end = if le > loop_start { le } else { 0 };
     }
 
     *out_info = VorbisStreamInfo {
@@ -506,5 +511,21 @@ mod tests {
         let n = fill_pcm16_chunk(&mut mock, 4, 0, 0, &mut out);
         assert_eq!(n, 16);
         assert_eq!(out, [0u8; 16]);
+    }
+
+    #[test]
+    fn fill_pcm16_ignores_inverted_loop_bounds() {
+        let frames: Vec<[u8; 4]> = (1u8..=5).map(|i| [i, 0, 0, 0]).collect();
+        let mut mock = MockVorbis {
+            frames,
+            pos: 0,
+            inject_hole_once: false,
+            seek_calls: Vec::new(),
+        };
+        let mut out = [0u8; 20];
+        let n = fill_pcm16_chunk(&mut mock, 4, 4, 2, &mut out);
+        assert_eq!(n, 20);
+        let got: Vec<u8> = (0..5).map(|i| out[i * 4]).collect();
+        assert_eq!(got, vec![1, 2, 3, 4, 5]);
     }
 }

@@ -32,10 +32,10 @@ private val stoppedGameRequests = setOf(
     "instances.delete", "saves.manage", "gameConfig.reset", "backups.create",
     "backups.list", "backups.restore", "backups.import",
     "backups.export", "backups.exportCurrent", "backups.delete",
-    "mods.delete", "textures.manage", "patches.configure",
+    "mods.delete", "mods.enable", "packs.apply", "textures.manage", "patches.configure",
     "patches.toggle", "patches.delete", "runtime.download10",
     "runtime.download11", "controls.save", "controls.packs.save",
-    "controls.packs.apply", "storage.enable", "launch.check", "store.deck.prepare", "store.deck.manage", "store.deck.check",
+    "controls.packs.apply", "controls.packs.import", "controls.packs.delete", "storage.enable", "launch.check", "store.deck.prepare", "store.deck.manage", "store.deck.check",
     "terraria.mobile.use", "terraria.mobile.convert", "terraria.select",
     "terraria.uninstall", "translation.prepare", "translation.commit", "translation.export", "translation.remove",
 )

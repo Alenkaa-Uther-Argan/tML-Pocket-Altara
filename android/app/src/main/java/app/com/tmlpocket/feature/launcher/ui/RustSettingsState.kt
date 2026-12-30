@@ -167,7 +167,13 @@ internal class RustSettingsState(
     var updateDownloadProgress by mutableIntStateOf(-1)
     var updateDownloadStatus by mutableStateOf("")
     var updateDownloadDetail by mutableStateOf("")
-    var pendingInstallApk by mutableStateOf<File?>(null)
+    private var _pendingInstallApk by mutableStateOf<File?>(null)
+    var pendingInstallApk: File?
+        get() = _pendingInstallApk
+        set(value) {
+            _pendingInstallApk = value
+            app.com.tmlpocket.feature.launcher.LauncherController.activePendingInstallApk = value
+        }
     private var updateDownloadJob: Job? = null
     private var updateDownloadGeneration = 0L
     private var startupUpdateChecked = false

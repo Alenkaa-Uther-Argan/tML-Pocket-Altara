@@ -59,6 +59,9 @@ TML_UI_JNI(jboolean, nativeSetSurface)(JNIEnv *env, jclass cls, jlong handle, jo
 
 TML_UI_JNI(jboolean, nativeSetWallpaper)(JNIEnv *env, jclass cls, jlong handle, jint texture, jfloat aspect, jfloatArray matrix) {
     (void)cls;
+    if (handle == 0) {
+        return JNI_FALSE;
+    }
     jfloat transform[16];
     if (texture != 0) {
         if (!matrix || (*env)->GetArrayLength(env, matrix) != 16) return JNI_FALSE;
@@ -177,7 +180,7 @@ TML_UI_JNI(jbyteArray, nativePollTextRequest)(JNIEnv *env, jclass cls, jlong han
     }
     uint8_t buf[16384];
     int32_t n = tml_ui_poll_text_request((void *)(uintptr_t)handle, buf, (int32_t)sizeof(buf));
-    if (n <= 0) {
+    if (n <= 0 || n > (int32_t)sizeof(buf)) {
         return NULL;
     }
     jbyteArray out = (*env)->NewByteArray(env, n);
@@ -238,16 +241,19 @@ TML_UI_JNI(void, nativeUploadTextGlyph)(
     }
 }
 
-TML_UI_JNI(jstring, nativePollAction)(JNIEnv *env, jclass cls, jlong handle) {
+TML_UI_JNI(jbyteArray, nativePollAction)(JNIEnv *env, jclass cls, jlong handle) {
     (void)cls;
     if (handle == 0) {
         return NULL;
     }
-    char buf[4096];
-    int32_t n = tml_ui_poll_action((void *)(uintptr_t)handle, (uint8_t *)buf, (int32_t)sizeof(buf) - 1);
-    if (n <= 0) {
+    uint8_t buf[4096];
+    int32_t n = tml_ui_poll_action((void *)(uintptr_t)handle, buf, (int32_t)sizeof(buf));
+    if (n <= 0 || n > (int32_t)sizeof(buf)) {
         return NULL;
     }
-    buf[n] = '\0';
-    return (*env)->NewStringUTF(env, buf);
+    jbyteArray out = (*env)->NewByteArray(env, n);
+    if (out != NULL) {
+        (*env)->SetByteArrayRegion(env, out, 0, n, (const jbyte *)buf);
+    }
+    return out;
 }

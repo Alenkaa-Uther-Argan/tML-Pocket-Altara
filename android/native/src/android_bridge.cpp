@@ -1,4 +1,5 @@
 #include "android_bridge.hpp"
+#include "jni_utf8.hpp"
 #include "cpu_scheduling.hpp"
 #include "logger.hpp"
 #include <cstdlib>
@@ -182,7 +183,7 @@ bool call_bool(
 }
 
 jstring make_string(JNIEnv* env, const char* value) {
-    return value == nullptr ? nullptr : env->NewStringUTF(value);
+    return mobile_launcher::jni::utf8_to_jstring(env, value);
 }
 
 int call_string_int(
@@ -485,11 +486,7 @@ Java_app_com_tmlpocket_core_platform_NativeCoreClr_nativePostAndroidEvent(
     }
     std::string text_value;
     if (text != nullptr) {
-        const char* chars = env->GetStringUTFChars(text, nullptr);
-        if (chars != nullptr) {
-            text_value = chars;
-            env->ReleaseStringUTFChars(text, chars);
-        }
+        text_value = mobile_launcher::jni::jstring_to_utf8(env, text);
     }
 
     std::lock_guard lock(g_bridge_mutex);
@@ -519,7 +516,7 @@ extern "C" int tml_pocket_bridge_start_dedicated_server(const char* arguments) {
     if (!arguments) return -1;
     auto* env = mobile_launcher_get_env();
     if (!env) return -1;
-    auto text = env->NewStringUTF(arguments);
+    auto text = make_string(env, arguments);
     if (!text) {
         clear_exception(env);
         mobile_launcher_detach_current_thread();
@@ -567,11 +564,7 @@ extern "C" const char* tml_pocket_bridge_get_clipboard_text() {
     if (env->ExceptionCheck()) {
         clear_exception(env);
     } else if (value != nullptr) {
-        const char* chars = env->GetStringUTFChars(value, nullptr);
-        if (chars != nullptr) {
-            g_last_clipboard_text = chars;
-            env->ReleaseStringUTFChars(value, chars);
-        }
+        g_last_clipboard_text = mobile_launcher::jni::jstring_to_utf8(env, value);
         env->DeleteLocalRef(value);
     }
     mobile_launcher_detach_current_thread();

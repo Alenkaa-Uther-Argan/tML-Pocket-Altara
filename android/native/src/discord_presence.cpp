@@ -4,8 +4,10 @@
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
+#include <mutex>
 #include <string>
 
+#include "jni_utf8.hpp"
 #include "logger.hpp"
 
 namespace {
@@ -59,6 +61,7 @@ struct Api {
 };
 
 Api g_api{};
+std::mutex g_mutex;
 Handle g_client{};
 bool g_ready = false;
 // 0 = idle/pending, 1 = last update succeeded, -1 = last update failed.
@@ -118,11 +121,7 @@ bool load_api() {
 }
 
 std::string to_utf8(JNIEnv* env, jstring js) {
-    if (!js) return {};
-    const char* chars = env->GetStringUTFChars(js, nullptr);
-    std::string out(chars ? chars : "");
-    if (chars) env->ReleaseStringUTFChars(js, chars);
-    return out;
+    return mobile_launcher::jni::jstring_to_utf8(env, js);
 }
 
 DString as_dstring(std::string& s) {
@@ -136,8 +135,8 @@ void on_sdk_log(DString message, int severity, void*) {
         sizeof(buf),
         "discord: [%d] %.*s",
         severity,
-        static_cast<int>(message.size),
-        reinterpret_cast<const char*>(message.ptr));
+        static_cast<int>(message.ptr ? message.size : 0),
+        message.ptr ? reinterpret_cast<const char*>(message.ptr) : "");
     mobile_launcher::log_warn(buf);
 }
 
@@ -168,6 +167,7 @@ Java_app_com_tmlpocket_feature_game_DiscordPresence_nativeStart(
     JNIEnv*,
     jobject,
     jlong application_id) {
+    std::lock_guard<std::mutex> lock(g_mutex);
     if (g_ready) return JNI_TRUE;
     if (!load_api()) return JNI_FALSE;
     g_last_update_state.store(0, std::memory_order_release);
@@ -192,6 +192,7 @@ Java_app_com_tmlpocket_feature_game_DiscordPresence_nativeUpdate(
     jstring j_image,
     jstring j_image_text,
     jlong start_ms) {
+    std::lock_guard<std::mutex> lock(g_mutex);
     if (!g_ready) return;
     g_last_update_state.store(0, std::memory_order_release);
 
@@ -243,11 +244,13 @@ Java_app_com_tmlpocket_feature_game_DiscordPresence_nativeUpdate(
 
 extern "C" JNIEXPORT void JNICALL
 Java_app_com_tmlpocket_feature_game_DiscordPresence_nativeClear(JNIEnv*, jobject) {
+    std::lock_guard<std::mutex> lock(g_mutex);
     if (g_ready) g_api.clientClearRichPresence(&g_client);
 }
 
 extern "C" JNIEXPORT void JNICALL
 Java_app_com_tmlpocket_feature_game_DiscordPresence_nativeRunCallbacks(JNIEnv*, jobject) {
+    std::lock_guard<std::mutex> lock(g_mutex);
     if (g_ready) g_api.runCallbacks();
 }
 
@@ -258,6 +261,7 @@ Java_app_com_tmlpocket_feature_game_DiscordPresence_nativeConsumeUpdateResult(JN
 
 extern "C" JNIEXPORT void JNICALL
 Java_app_com_tmlpocket_feature_game_DiscordPresence_nativeStop(JNIEnv*, jobject) {
+    std::lock_guard<std::mutex> lock(g_mutex);
     if (!g_ready) return;
     if (g_api.clientDisconnect) g_api.clientDisconnect(&g_client);
     // Skip Discord_Client_Drop: GameHostActivity.onDestroy kills the process right after stop(),

@@ -47,6 +47,7 @@ class DownloadedRendererPluginPackageSource(
         }
 
     fun deletePackage(packageName: String): Boolean {
+        if (!Regex("^[A-Za-z0-9._]+$").matches(packageName)) return false
         var deleted = false
         val files = packagesDirectory.listFiles { file ->
             file.isFile && file.name.endsWith(".apk", ignoreCase = true)

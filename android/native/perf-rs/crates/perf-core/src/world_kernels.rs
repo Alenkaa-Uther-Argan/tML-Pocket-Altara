@@ -444,6 +444,9 @@ pub unsafe extern "C" fn tml_perf_scan_liquid_behind_candidates(
 unsafe fn black_has_full_water(p: &BlackRunScanParams, x: i32, y: i32) -> bool {
     let lx = x - p.liquid_area_x;
     let ly = y - p.liquid_area_y;
+    if lx < 0 || ly < 0 || ly >= p.liquid_area_h {
+        return true;
+    }
     let index = (lx as i64) * (p.liquid_area_h as i64) + (ly as i64);
     if index < 0 || index >= p.liquid_draw_cache_len as i64 {
         return true;
@@ -502,6 +505,7 @@ pub unsafe extern "C" fn tml_perf_scan_black_runs(
     let has_liquid = (p.flags & BLACK_SCAN_FLAG_HAS_LIQUID_RENDERER) != 0;
     if has_liquid
         && (p.liquid_draw_cache.is_null()
+            || p.liquid_area_h <= 0
             || p.liquid_draw_cache_len <= 0
             || p.liquid_draw_cache_stride <= 0
             || p.liquid_draw_cache_off_visible < 0
@@ -943,6 +947,8 @@ pub unsafe extern "C" fn tml_perf_liquid_prepare_finish(
         || p.viscosity_mask.is_null()
         || p.rect_w <= 4
         || p.rect_h <= 4
+        || p.rect_w > 65536
+        || p.rect_h > 65536
         || p.waterfall_lengths_len < 4
         || p.wave_mask_len < 5
     {
@@ -2831,5 +2837,58 @@ mod tests {
         assert_eq!(f_cell.is_visible, 0);
         // Wave mask for solid uses index 3 -> strength=255 -> half=127 -> RGBA=(127,127,0,255)
         assert_eq!(wave_mask[3 * draw_h + 6], pack_wave_color(255, 0));
+    }
+
+    #[test]
+    fn black_has_full_water_does_not_alias_negative_or_oob_ly() {
+        let mut cache = [0u8; 4 * 2]; // 2x2 grid, stride 2: [visible, surface]
+        // (lx=0, ly=1) has visible=1, surface=1 (not full water -> false if aliased!)
+        cache[1 * 2] = 1;
+        cache[1 * 2 + 1] = 1;
+        let p = BlackRunScanParams {
+            light_colors: core::ptr::null(),
+            tile_states: core::ptr::null(),
+            tile_types: core::ptr::null(),
+            wall_types: core::ptr::null(),
+            liquids: core::ptr::null(),
+            bright_invis: core::ptr::null(),
+            tile_block_light: core::ptr::null(),
+            wall_transparent: core::ptr::null(),
+            tile_solid: core::ptr::null(),
+            tile_solid_top: core::ptr::null(),
+            liquid_draw_cache: cache.as_ptr(),
+            tile_stride_y: 0,
+            tile_block_light_len: 0,
+            wall_transparent_len: 0,
+            tile_solid_len: 0,
+            tile_solid_top_len: 0,
+            light_area_x: 0,
+            light_area_y: 0,
+            light_area_w: 0,
+            light_area_h: 0,
+            light_map_height: 0,
+            x_start: 0,
+            x_end: 0,
+            y_start: 0,
+            y_end: 0,
+            underworld_layer: 0,
+            world_surface: 0.0,
+            liquid_area_x: 10,
+            liquid_area_y: 20,
+            liquid_area_h: 2,
+            liquid_draw_cache_len: 4,
+            liquid_draw_cache_stride: 2,
+            liquid_draw_cache_off_visible: 0,
+            liquid_draw_cache_off_surface: 1,
+            flags: BLACK_SCAN_FLAG_HAS_LIQUID_RENDERER,
+            base_threshold: 0.0,
+            global_brightness: 0.0,
+        };
+        // (11, 19) -> lx=1, ly=-1: must NOT alias to (0, 1); out of bounds returns true.
+        assert!(unsafe { black_has_full_water(&p, 11, 19) });
+        // (10, 22) -> lx=0, ly=2 (>= liquid_area_h): must NOT alias to (1, 0).
+        assert!(unsafe { black_has_full_water(&p, 10, 22) });
+        // (10, 21) -> lx=0, ly=1: valid entry with surface=1 -> returns false.
+        assert!(!unsafe { black_has_full_water(&p, 10, 21) });
     }
 }

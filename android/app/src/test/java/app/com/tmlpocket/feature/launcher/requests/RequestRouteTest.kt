@@ -37,7 +37,8 @@ class RequestRouteTest {
     @Test fun storageChangesCannotBypassTheStoppedGameCheck() {
         for (name in listOf(
             "backups.restore", "backups.exportCurrent", "instances.delete", "saves.manage", "gameConfig.reset",
-            "versions.uninstall", "terraria.mobile.convert", "mods.delete", "storage.enable", "patches.toggle",
+            "versions.uninstall", "terraria.mobile.convert", "mods.delete", "mods.enable", "packs.apply",
+            "controls.packs.import", "controls.packs.delete", "storage.enable", "patches.toggle",
         )) {
             assertEquals(name, RequestRoute.SERIALIZED, requestRoute(name))
             assertTrue(name, requiresStoppedGame(name))

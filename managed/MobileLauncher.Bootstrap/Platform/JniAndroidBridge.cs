@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 using System.Threading.Channels;
 
@@ -10,6 +11,8 @@ namespace MobileLauncher.Bootstrap.Platform;
 public sealed class JniAndroidBridge : IAndroidBridge
 {
     private readonly AndroidEventQueue _events;
+    private readonly object _pumpLock = new();
+    private readonly ConcurrentDictionary<int, TaskCompletionSource<string?>> _pendingPrompts = new();
     private readonly Channel<AndroidLauncherAction> _launcherActions =
         Channel.CreateBounded<AndroidLauncherAction>(new BoundedChannelOptions(8)
         {
@@ -165,36 +168,32 @@ public sealed class JniAndroidBridge : IAndroidBridge
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(title);
         var requestCode = Interlocked.Increment(ref _nextPromptRequestCode);
-        ThrowOnFailure(
-            NativeMethods.BeginTextPrompt(title, password ? 1 : 0, requestCode),
-            "show text prompt");
-
-        while (true)
+        var tcs = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _pendingPrompts[requestCode] = tcs;
+        try
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            PumpEvents();
-            var deferred = new List<AndroidInputEvent>();
-            while (_events.TryDequeue(out var inputEvent))
+            ThrowOnFailure(
+                NativeMethods.BeginTextPrompt(title, password ? 1 : 0, requestCode),
+                "show text prompt");
+
+            using var reg = cancellationToken.Register(() => tcs.TrySetCanceled(cancellationToken));
+            while (!tcs.Task.IsCompleted)
             {
-                if (inputEvent.Kind == AndroidInputEventKind.Text &&
-                    inputEvent.RequestCode == requestCode)
+                cancellationToken.ThrowIfCancellationRequested();
+                PumpEvents();
+                if (tcs.Task.IsCompleted)
                 {
-                    foreach (var pending in deferred)
-                    {
-                        _events.Enqueue(pending);
-                    }
-
-                    return inputEvent.Text;
+                    break;
                 }
-                deferred.Add(inputEvent);
+
+                await Task.Delay(16, cancellationToken).ConfigureAwait(false);
             }
 
-            foreach (var pending in deferred)
-            {
-                _events.Enqueue(pending);
-            }
-
-            await Task.Delay(16, cancellationToken).ConfigureAwait(false);
+            return await tcs.Task.ConfigureAwait(false);
+        }
+        finally
+        {
+            _pendingPrompts.TryRemove(requestCode, out _);
         }
     }
 
@@ -252,43 +251,53 @@ public sealed class JniAndroidBridge : IAndroidBridge
 
     public void PumpEvents()
     {
-        while (NativeMethods.TryDequeueEvent(out var nativeEvent) != 0)
+        lock (_pumpLock)
         {
-            if (nativeEvent.Kind == (int)AndroidInputEventKind.LauncherAction)
+            while (NativeMethods.TryDequeueEvent(out var nativeEvent) != 0)
             {
-                if (!TryMapLauncherAction(nativeEvent.Action, out var launcherAction))
+                if (nativeEvent.Kind == (int)AndroidInputEventKind.LauncherAction)
                 {
-                    Console.Error.WriteLine(nativeEvent.Action);
-                }
-                else
-                {
-                    _launcherActions.Writer.TryWrite(launcherAction);
+                    if (!TryMapLauncherAction(nativeEvent.Action, out var launcherAction))
+                    {
+                        Console.Error.WriteLine(nativeEvent.Action);
+                    }
+                    else
+                    {
+                        _launcherActions.Writer.TryWrite(launcherAction);
+                    }
+
+                    continue;
                 }
 
-                continue;
+                if (nativeEvent.Kind == (int)AndroidInputEventKind.ImeVisibility)
+                    AppContext.SetData("MobileLauncher.ImeCoveredFraction", nativeEvent.Y);
+
+                var text = nativeEvent.Text == IntPtr.Zero
+                    ? null
+                    : Marshal.PtrToStringUTF8(nativeEvent.Text);
+
+                if (nativeEvent.Kind == (int)AndroidInputEventKind.Text &&
+                    _pendingPrompts.TryRemove(nativeEvent.RequestCode, out var pending))
+                {
+                    pending.TrySetResult(text);
+                    continue;
+                }
+
+                _events.Enqueue(new AndroidInputEvent(
+                    Kind: (AndroidInputEventKind)nativeEvent.Kind,
+                    TimestampNanos: nativeEvent.TimestampNanos,
+                    Text: text,
+                    KeyCode: nativeEvent.KeyCode,
+                    Pressed: nativeEvent.Pressed != 0,
+                    PointerId: nativeEvent.PointerId,
+                    X: nativeEvent.X,
+                    Y: nativeEvent.Y,
+                    Action: nativeEvent.Action,
+                    Focused: nativeEvent.Focused != 0,
+                    Paused: nativeEvent.Paused != 0,
+                    RequestCode: nativeEvent.RequestCode,
+                    Granted: nativeEvent.Granted != 0));
             }
-
-            if (nativeEvent.Kind == (int)AndroidInputEventKind.ImeVisibility)
-                AppContext.SetData("MobileLauncher.ImeCoveredFraction", nativeEvent.Y);
-
-            var text = nativeEvent.Text == IntPtr.Zero
-                ? null
-                : Marshal.PtrToStringUTF8(nativeEvent.Text);
-
-            _events.Enqueue(new AndroidInputEvent(
-                Kind: (AndroidInputEventKind)nativeEvent.Kind,
-                TimestampNanos: nativeEvent.TimestampNanos,
-                Text: text,
-                KeyCode: nativeEvent.KeyCode,
-                Pressed: nativeEvent.Pressed != 0,
-                PointerId: nativeEvent.PointerId,
-                X: nativeEvent.X,
-                Y: nativeEvent.Y,
-                Action: nativeEvent.Action,
-                Focused: nativeEvent.Focused != 0,
-                Paused: nativeEvent.Paused != 0,
-                RequestCode: nativeEvent.RequestCode,
-                Granted: nativeEvent.Granted != 0));
         }
     }
 

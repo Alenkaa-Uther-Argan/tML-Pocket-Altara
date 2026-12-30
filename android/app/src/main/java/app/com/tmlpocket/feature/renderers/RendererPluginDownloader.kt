@@ -62,15 +62,18 @@ class RendererPluginDownloader(
         onProgress: (Int) -> Unit = {},
     ): RendererPluginOption {
         packagesDirectory.mkdirs()
+        require(isSafeAssetName(plugin.assetName)) {
+            "Unsafe renderer plugin file name (${plugin.assetName})"
+        }
+        val expectedSha = plugin.sha256?.trim()?.takeIf { it.isNotEmpty() }
+            ?: error("Missing SHA-256 checksum for renderer plugin (${plugin.name})")
         val target = File(packagesDirectory, plugin.assetName)
         val temp = File(packagesDirectory, ".${plugin.assetName}.${System.nanoTime()}.tmp")
 
         try {
             val actualSha = streamDownload(plugin.downloadUrl, temp, plugin.sizeBytes, cancelled, onProgress)
-            if (!plugin.sha256.isNullOrBlank()) {
-                check(actualSha.equals(plugin.sha256, ignoreCase = true)) {
-                    "SHA-256 verification failed (${plugin.name})"
-                }
+            check(actualSha.equals(expectedSha, ignoreCase = true)) {
+                "SHA-256 verification failed (${plugin.name})"
             }
 
             // Validate descriptor inside downloaded APK before publishing it.
@@ -170,6 +173,9 @@ class RendererPluginDownloader(
                 throw IOException("HTTP $status")
             }
             val total = connection.contentLengthLong.takeIf { it > 0L } ?: expectedBytes
+            if (total > MAX_PLUGIN_APK_BYTES) {
+                throw IOException("Renderer plugin download exceeds maximum allowed size")
+            }
             val digest = MessageDigest.getInstance("SHA-256")
             var downloaded = 0L
             var lastPercent = -1
@@ -181,9 +187,12 @@ class RendererPluginDownloader(
                         if (cancelled()) throw InterruptedIOException("Cancelled")
                         val count = input.read(buffer)
                         if (count < 0) break
+                        downloaded += count
+                        if (downloaded > MAX_PLUGIN_APK_BYTES) {
+                            throw IOException("Renderer plugin download exceeds maximum allowed size")
+                        }
                         digest.update(buffer, 0, count)
                         output.write(buffer, 0, count)
-                        downloaded += count
                         if (total > 0L) {
                             val pct = ((downloaded * 99L) / total).toInt().coerceIn(0, 99)
                             if (pct != lastPercent) {
@@ -232,6 +241,7 @@ class RendererPluginDownloader(
             if (cancelled()) throw InterruptedIOException("Cancelled")
             val parsed = URL(currentUrl)
             check(parsed.protocol.equals("https", ignoreCase = true)) { "Only HTTPS download URLs are allowed" }
+            check(isAllowedDownloadHost(parsed.host)) { "Disallowed renderer plugin host: ${parsed.host}" }
             val conn = (parsed.openConnection() as HttpURLConnection).apply {
                 instanceFollowRedirects = false
                 connectTimeout = 12_000
@@ -261,15 +271,20 @@ class RendererPluginDownloader(
         val list = mutableListOf<RemoteRendererPlugin>()
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
+            val assetName = o.optString("assetName")
+            val downloadUrl = o.optString("downloadUrl")
+            val sha256 = o.optString("sha256").trim().takeIf { it.isNotEmpty() }
+            val host = runCatching { URL(downloadUrl).host }.getOrNull()
+            if (!isSafeAssetName(assetName) || !isAllowedDownloadHost(host) || sha256 == null) continue
             list += RemoteRendererPlugin(
                 id = o.getString("id"),
                 name = o.getString("name"),
                 packageName = o.getString("packageName"),
-                assetName = o.getString("assetName"),
+                assetName = assetName,
                 tag = o.optString("tag", FALLBACK_TAG),
                 sizeBytes = o.optLong("sizeBytes", 0L),
-                downloadUrl = o.getString("downloadUrl"),
-                sha256 = o.optString("sha256").takeIf { it.isNotBlank() },
+                downloadUrl = downloadUrl,
+                sha256 = sha256,
                 note = o.optString("note", ""),
             )
         }
@@ -347,6 +362,24 @@ class RendererPluginDownloader(
     private data class RendererMeta(val displayName: String, val note: String)
 
     companion object {
+        internal const val MAX_PLUGIN_APK_BYTES = 128L * 1024L * 1024L
+        private val SAFE_ASSET_NAME = Regex("^[A-Za-z0-9._-]+\\.apk$", RegexOption.IGNORE_CASE)
+
+        internal fun isSafeAssetName(name: String): Boolean =
+            name.isNotBlank() &&
+                !name.contains("..") &&
+                !name.contains('/') &&
+                !name.contains('\\') &&
+                SAFE_ASSET_NAME.matches(name)
+
+        internal fun isAllowedDownloadHost(host: String?): Boolean {
+            val lower = host?.trim()?.lowercase(Locale.ROOT).orEmpty()
+            return lower == "api.github.com" ||
+                lower == "github.com" ||
+                lower == "objects.githubusercontent.com" ||
+                lower.endsWith(".githubusercontent.com")
+        }
+
         private const val LATEST_RELEASE_API =
             "https://api.github.com/repos/FireworkSky/tML-Pocket-Renderers/releases/latest"
         private const val FALLBACK_TAG = "v1.1.0"

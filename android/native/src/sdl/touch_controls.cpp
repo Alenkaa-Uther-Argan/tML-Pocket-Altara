@@ -31,14 +31,14 @@ bool SDLCALL watch_touch(void*, SDL_Event* event) {
 extern "C" JNIEXPORT int tml_pocket_sdl_contacts(sdl_touch::Sample* output, int capacity, std::uint32_t* epoch) {
     if (!watching) {
         if (!SDL_WasInit(SDL_INIT_EVENTS)) {
-            *epoch = 0;
+            if (epoch) *epoch = 0;
             return 0;
         }
         watching = SDL_AddEventWatch(watch_touch, nullptr);
         if (!watching) return -1;
     }
     std::lock_guard lock(gate);
-    *epoch = generation;
+    if (epoch) *epoch = generation;
     return contacts.sample(output, capacity);
 }
 

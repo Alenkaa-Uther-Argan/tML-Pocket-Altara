@@ -249,21 +249,29 @@ pub(super) fn decode_settings(r: &mut BinReader<'_>) -> Option<SettingsState> {
                     }
                     SettingBlock::KeyValueGrid { pairs }
                 }
-                7 => SettingBlock::SliderBlock {
-                    id: r.read_u32()?,
-                    title: r.read_str()?,
-                    detail: r.read_str()?,
-                    value: r.read_i32()?,
-                    min: r.read_i32()?,
-                    max: r.read_i32()?,
-                    step: r.read_i32()?.max(1),
-                    value_text: r.read_str()?,
-                    unit: r.read_str()?,
-                    action_prefix: r.read_str()?,
-                    edit_action: r.read_str()?,
-                    presets: decode_setting_chips(r)?,
-                    warning: r.read_str()?,
-                },
+                7 => {
+                    let id = r.read_u32()?;
+                    let title = r.read_str()?;
+                    let detail = r.read_str()?;
+                    let value = r.read_i32()?;
+                    let min = r.read_i32()?;
+                    let max = r.read_i32()?.max(min);
+                    SettingBlock::SliderBlock {
+                        id,
+                        title,
+                        detail,
+                        value: value.clamp(min, max),
+                        min,
+                        max,
+                        step: r.read_i32()?.max(1),
+                        value_text: r.read_str()?,
+                        unit: r.read_str()?,
+                        action_prefix: r.read_str()?,
+                        edit_action: r.read_str()?,
+                        presets: decode_setting_chips(r)?,
+                        warning: r.read_str()?,
+                    }
+                }
                 8 => SettingBlock::RamBar {
                     used_pct: r.read_f32()?.clamp(0.0, 1.0),
                     alloc_pct: r.read_f32()?.clamp(0.0, 1.0),

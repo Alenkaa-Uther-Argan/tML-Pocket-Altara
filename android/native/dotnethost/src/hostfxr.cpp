@@ -107,7 +107,12 @@ std::shared_ptr<Hostfxr> Hostfxr::load_from_path(const PdCString& path) {
         );
     }
 
-    return std::shared_ptr<Hostfxr>(new Hostfxr(lib, path));
+    try {
+        return std::shared_ptr<Hostfxr>(new Hostfxr(lib, path));
+    } catch (...) {
+        CLOSE_LIBRARY(lib);
+        throw;
+    }
 }
 
 void Hostfxr::load_functions() {

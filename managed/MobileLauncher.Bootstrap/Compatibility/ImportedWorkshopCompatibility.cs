@@ -63,6 +63,8 @@ internal static class ImportedWorkshopCompatibility
             ("Steamworks.SteamAPI", "IsSteamRunning"),
             ("Steamworks.SteamAPI", "Init"),
             ("Steamworks.SteamAPI", "InitSafe"),
+            ("Steamworks.SteamAPI", "RunCallbacks"),
+            ("Steamworks.SteamAPI", "Shutdown"),
             ("Steamworks.SteamAPI", "GetHSteamUser"),
             ("Steamworks.SteamAPI", "GetHSteamPipe"),
             ("Steamworks.SteamGameServer", "GetHSteamUser"),
@@ -73,12 +75,17 @@ internal static class ImportedWorkshopCompatibility
         foreach (var (typeName, methodName) in targets)
         {
             var method = steamworks.GetType(typeName)?.GetMethod(methodName, Flags, null, Type.EmptyTypes, null);
-            if (method == null || method.ReturnType == typeof(void)) continue;
+            if (method == null) continue;
             try
             {
                 hooks.Add(new ILHook(method, il =>
                 {
                     var cursor = new ILCursor(il);
+                    if (method.ReturnType == typeof(void))
+                    {
+                        cursor.Emit(OpCodes.Ret);
+                        return;
+                    }
                     if (method.ReturnType == typeof(bool))
                     {
                         cursor.Emit(OpCodes.Ldc_I4_0);
