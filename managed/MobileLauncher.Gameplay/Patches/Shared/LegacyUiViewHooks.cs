@@ -11,7 +11,8 @@ public sealed partial class MobileExternalUiSystem
 {
 	private static readonly Dictionary<Type, bool> legacyHookTypes = new();
 	private static readonly Dictionary<RuntimeMethodHandle, Hook> legacyMethods = new();
-	private static bool inLegacyDraw, inLegacyInput;
+	private static readonly HashSet<object> activeLegacyDraws = new(ReferenceEqualityComparer.Instance);
+	private static readonly HashSet<object> activeLegacyInputs = new(ReferenceEqualityComparer.Instance);
 
 	private static bool InstallLegacyViewHooks(Type type, Type baseView)
 	{
@@ -55,29 +56,30 @@ public sealed partial class MobileExternalUiSystem
 
 	private static void DrawLegacyView<T>(Action<T, SpriteBatch> next, T view, SpriteBatch batch) where T : class
 	{
-		if (inLegacyDraw || drawingUiLayer == null || !TryLegacyTransform(view, out var transform)) { next(view, batch); return; }
-		inLegacyDraw = true;
+		if (view == null || activeLegacyDraws.Contains(view) || drawingUiLayer == null || !TryLegacyTransform(view, out var transform)) { next(view, batch); return; }
+		activeLegacyDraws.Add(view);
 		try {
 			using var draw = transform.BeginDraw(batch);
 			using var pointer = transform.MapPointer();
 			next(view, batch);
-		} finally { inLegacyDraw = false; }
+		} finally { activeLegacyDraws.Remove(view); }
 	}
 
 	private static void InputLegacyView<T>(Action<T> next, T view) where T : class
 	{
-		if (inLegacyInput || inLegacyDraw || !TryLegacyTransform(view, out var transform)) { next(view); return; }
-		inLegacyInput = true;
+		if (view == null || activeLegacyInputs.Contains(view) || activeLegacyDraws.Count > 0 || !TryLegacyTransform(view, out var transform)) { next(view); return; }
+		activeLegacyInputs.Add(view);
 		try {
 			using var pointer = transform.MapPointer();
 			next(view);
-		} finally { inLegacyInput = false; }
+		} finally { activeLegacyInputs.Remove(view); }
 	}
 
 	private static void UnloadLegacyViewHooks()
 	{
 		foreach (var hook in legacyMethods.Values) hook.Dispose();
 		legacyMethods.Clear(); legacyHookTypes.Clear();
+		activeLegacyDraws.Clear(); activeLegacyInputs.Clear();
 		LegacyUiTransform.Unload();
 	}
 }

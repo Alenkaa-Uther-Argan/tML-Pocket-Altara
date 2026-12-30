@@ -11,12 +11,36 @@ public sealed partial class MobileExternalUiSystem : MobileSystem
 {
 	private const BindingFlags Flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static;
 
+	private static readonly System.Collections.Generic.List<Func<Vector2, bool>> interactiveOverlays = new();
+
+	internal static void RegisterInteractiveOverlay(Func<Vector2, bool> hitTest)
+	{
+		if (hitTest != null && !interactiveOverlays.Contains(hitTest)) interactiveOverlays.Add(hitTest);
+	}
+
+	internal static void UnregisterInteractiveOverlay(Func<Vector2, bool> hitTest)
+	{
+		if (hitTest != null) interactiveOverlays.Remove(hitTest);
+	}
+
+	internal static bool HitsInteractiveOverlay(Vector2 point)
+	{
+		if (interactiveOverlays.Count == 0 || Main.gameMenu || Main.mapFullscreen || Main.hideUI
+			|| Main.ingameOptionsWindow || MobileMenuSystem.DrawingEditorScene
+			|| MobileJoystickConfig.Instance?.EnableMobileControls != true) return false;
+		for (int i = interactiveOverlays.Count - 1; i >= 0; i--) {
+			if (interactiveOverlays[i](point)) return true;
+		}
+		return false;
+	}
+
 	internal static bool BlocksWorldClickThrough => MobileModPopupTouch.Captured;
 
 	internal static bool HasDedicatedKeyboardClick(UIElement field) =>
 		field.GetType().FullName == MagicStorageSearchBarName || browserTextBox?.IsInstanceOfType(field) == true;
 
-	internal static bool BlocksInventory(Vector2 point) => MobileCalamityUiSystem.HitsEnchantPanel(point)
+	internal static bool BlocksInventory(Vector2 point) => HitsInteractiveOverlay(point)
+		|| MobileCalamityUiSystem.HitsEnchantPanel(point)
 		|| MobileCalamityUiSystem.HitsDifficulty(point) || MobileInventorySystem.FargoNativeHit(point) || BrowserElement(point) != null || HitsModPopup(point);
 
 	public override void Load()
@@ -150,8 +174,10 @@ public sealed partial class MobileExternalUiSystem : MobileSystem
 		}
 		UnloadRecipeBrowser();
 		UnloadMagicStorage();
-		statSign?.Restore();
+		UnloadBossLogButton();
+		statSign?.Unload();
 		statSign = null;
+		interactiveOverlays.Clear();
 		UnloadForeignInterfaces();
 	}
 }

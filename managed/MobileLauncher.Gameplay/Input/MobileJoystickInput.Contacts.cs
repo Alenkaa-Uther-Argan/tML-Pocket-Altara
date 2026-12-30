@@ -11,6 +11,7 @@ internal static partial class MobileJoystickInput
 	private static (MobileControlButton? Button, MobileControlStick? Stick) TopControlAt(Vector2 point, MobileControlLayout layout)
 	{
 		if (Main.hideUI || MobileInventorySystem.LoadoutPickerOpen || MobileInventorySystem.HotbarDetailsContains(point)
+			|| MobileExternalUiSystem.HitsInteractiveOverlay(point)
 			|| MobileChatSystem.IsOpen && MobileChatSystem.BlocksControl(point)) return default;
 		int highest = -1;
 		(MobileControlButton? Button, MobileControlStick? Stick) best = default;
@@ -94,8 +95,10 @@ internal static partial class MobileJoystickInput
 	{
 		var config = MobileJoystickConfig.Instance;
 		if (!ShouldUseControls(config)) {
-			if (!Main.gameMenu && !Main.inFancyUI && !Main.ingameOptionsWindow && Main.playerInventory
-				&& config?.EnableMobileControls == true && MobileExternalUiSystem.HitsModPopup(contact.Position))
+			if (!Main.gameMenu && !Main.inFancyUI && !Main.ingameOptionsWindow
+				&& config?.EnableMobileControls == true
+				&& (MobileExternalUiSystem.HitsInteractiveOverlay(contact.Position)
+					|| Main.playerInventory && MobileExternalUiSystem.HitsModPopup(contact.Position)))
 				return TouchPointerRoute.Interface;
 			if (MobileInventorySystem.HitsGestureSlot(contact.Position) && !MobileExternalUiSystem.BlocksInventory(contact.Position))
 				return TouchPointerRoute.Control;
@@ -127,7 +130,7 @@ internal static partial class MobileJoystickInput
 
 	private static bool HitsHudControl(Vector2 point, MobileControlLayout layout)
 	{
-		if (MobileCalamityUiSystem.HitsEnchantPanel(point)) return false;
+		if (MobileCalamityUiSystem.HitsEnchantPanel(point) || MobileExternalUiSystem.HitsInteractiveOverlay(point)) return false;
 		return ForegroundControlAt(point, layout);
 	}
 

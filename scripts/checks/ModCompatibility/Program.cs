@@ -797,6 +797,100 @@ void TestBossBars()
     }
 }
 
+TestModUiFixes();
+void TestModUiFixes()
+{
+    const BindingFlags StaticInternal = BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Static;
+    if (typeof(MobileCalamityUiSystem).GetMethod("ComputeExoSelectionTransform", StaticInternal) is { } exoMethod) {
+        foreach (var (w, h) in new[] { (320, 240), (854, 480), (1280, 720), (2400, 1080) }) {
+            foreach (float uiScale in new[] { 1f, 1.35f, 1.8f }) {
+                Vector2 playerTop = new(2400f, 1600f);
+                Vector2 screenPos = new(1800f, 1100f);
+                Vector2 playerScreen = new(w * 0.5f, h * 0.9f);
+                object[] args = [playerTop, screenPos, w, h, uiScale, playerScreen, Rectangle.Empty];
+                var transform = (ExternalUiTransform)exoMethod.Invoke(null, args)!;
+                var bounds = (Rectangle)args[6];
+                Check(transform.Scale >= 0.5f && transform.Scale <= 1.85f,
+                    $"Exo selection transform scale out of range: {transform.Scale}");
+                Check(bounds.Width > 0 && bounds.Height > 0 && bounds.Left >= 0 && bounds.Right <= w
+                    && bounds.Top >= 0 && bounds.Bottom <= h,
+                    $"Exo selection bounds must stay inside {w}x{h}: {bounds}");
+                // Verify round-trip inverse mapping for Calamity, Infernum, and WoTM icon offsets.
+                Vector2[] iconOffsets = [new(-78f, -19f), new(0f, -35f), new(78f, -19f), new(-92f, -40f), new(64f, -25f)];
+                foreach (Vector2 offset in iconOffsets) {
+                    Vector2 nativePos = playerTop - screenPos + offset;
+                    Vector2 placed = transform.Place(nativePos);
+                    Vector2 roundTrip = transform.Inverse(placed);
+                    Check(Vector2.Distance(nativePos, roundTrip) < 0.01f, "Exo selection mouse inverse must round-trip cleanly");
+                    Check(bounds.Contains(new Point((int)placed.X, (int)placed.Y)), $"Exo icon {offset} must lie within interactive overlay bounds");
+                }
+            }
+        }
+        object[] narrowArgs = [new Vector2(2400f, 1600f), new Vector2(1800f, 1100f), 320, 480, 1.4f, new Vector2(10f, 440f), Rectangle.Empty];
+        var narrowExo = (ExternalUiTransform)exoMethod.Invoke(null, narrowArgs)!;
+        var narrowBounds = (Rectangle)narrowArgs[6];
+        Check(narrowExo.Scale > 0f && narrowBounds.Left >= 0 && narrowBounds.Right <= 320 && narrowBounds.Top >= 0 && narrowBounds.Bottom <= 480,
+            $"Narrow viewport Exo selection bounds must stay inside 320x480: {narrowBounds}");
+    }
+
+    // Short screen clamping must keep Fargo AutoReforge inside the viewport even after the +70 savings offset.
+    if (typeof(MobileInventorySystem).GetMethod("ClampFargoReforgePosition", StaticInternal) is { } reforgeClamp) {
+        Vector2 shortReforge = (Vector2)reforgeClamp.Invoke(null, [new Vector2(100f, 10f), 380f, 420f])!;
+        Check(shortReforge.Y + 380f <= 420.01f && shortReforge.Y >= 0f,
+            $"Short screen Fargo reforge must stay inside safe bottom: Y={shortReforge.Y}");
+        Vector2 tallReforge = (Vector2)reforgeClamp.Invoke(null, [new Vector2(100f, 200f), 380f, 900f])!;
+        Check(MathF.Abs(tallReforge.Y - 270f) < 0.01f, $"Tall screen Fargo reforge preserves +70 offset: Y={tallReforge.Y}");
+    }
+
+    // SerousTextInput backspace must handle out-of-range cursors, zero cursors, and UTF-16 surrogate pairs.
+    if (typeof(SerousTextInput).GetMethod("ReadSoftBackspace", StaticInternal) is { } readBackspace) {
+        var sb = new System.Text.StringBuilder("A\uD83D\uDE00B");
+        var queue = new Queue<char>();
+        queue.Enqueue('\b');
+        object[] args = [queue, '\0', sb, 99];
+        Check(!(bool)readBackspace.Invoke(null, args)! && sb.ToString() == "A\uD83D\uDE00" && (int)args[3] == 3,
+            "Out-of-range cursor clamps to length and deletes final character");
+        queue.Enqueue('\b');
+        Check(!(bool)readBackspace.Invoke(null, args)! && sb.ToString() == "A" && (int)args[3] == 1,
+            "Surrogate pair deletes as one Unicode code point");
+        queue.Enqueue('\b');
+        queue.Enqueue('\b');
+        Check(!(bool)readBackspace.Invoke(null, args)! && sb.Length == 0 && (int)args[3] == 0,
+            "Extra backspace at cursor 0 is safely ignored");
+        queue.Enqueue('x');
+        Check((bool)readBackspace.Invoke(null, args)! && (char)args[1] == 'x',
+            "Non-backspace characters pass through");
+    }
+
+    // FargoMultiplayerGuard sender bounds check.
+    if (typeof(FargoMultiplayerGuard).GetMethod("ValidStaticSender", StaticInternal) is { } validSender) {
+        Check((bool)validSender.Invoke(null, [0, 256])!, "Valid player slot 0 accepted");
+        Check(!(bool)validSender.Invoke(null, [-1, 256])!, "Negative broadcast sentinel rejected");
+        Check(!(bool)validSender.Invoke(null, [256, 256])!, "Out-of-range player index rejected");
+        Check(!(bool)validSender.Invoke(null, [255, 4])!, "Index exceeding allocated slots rejected");
+    }
+
+    // Interactive overlay registration and clean unregistration.
+    bool active = true;
+    Func<Vector2, bool> probe = pt => active && pt.X > 100f;
+    var configProp = typeof(MobileJoystickConfig).GetProperty(nameof(MobileJoystickConfig.Instance))!;
+    object previousConfig = configProp.GetValue(null);
+    configProp.SetValue(null, new MobileJoystickConfig { EnableMobileControls = true });
+    MobileExternalUiSystem.RegisterInteractiveOverlay(probe);
+    try {
+        Game.gameMenu = false; Game.mapFullscreen = false; Game.hideUI = false; Game.ingameOptionsWindow = false;
+        Check(MobileExternalUiSystem.HitsInteractiveOverlay(new Vector2(150f, 50f)), "Registered overlay reports hit");
+        Check(!MobileExternalUiSystem.HitsInteractiveOverlay(new Vector2(50f, 50f)), "Point outside overlay returns false");
+        active = false;
+        Check(!MobileExternalUiSystem.HitsInteractiveOverlay(new Vector2(150f, 50f)), "Inactive overlay returns false");
+    } finally {
+        MobileExternalUiSystem.UnregisterInteractiveOverlay(probe);
+        configProp.SetValue(null, previousConfig);
+    }
+    active = true;
+    Check(!MobileExternalUiSystem.HitsInteractiveOverlay(new Vector2(150f, 50f)), "Unregistered overlay is no longer queried");
+}
+
 Console.WriteLine($"Mod compatibility checks passed ({checks}).");
 
 sealed class FixtureBossRow

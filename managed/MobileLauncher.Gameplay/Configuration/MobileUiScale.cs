@@ -53,7 +53,8 @@ internal static class MobileUiScale
 		float byScreen = width > 0 && height > 0
 			? Math.Clamp(Math.Min(width / 900f, height / 600f), Minimum, 2f)
 			: 2f;
-		return Math.Min(byScreen, Math.Min(2f, Main.instance.UIScaleMax));
+		float maxUi = Main.instance?.UIScaleMax ?? 2f;
+		return Math.Min(byScreen, Math.Min(2f, maxUi));
 	}
 
 	internal static float GameplayLayerScale => !Main.gameMenu && MobileJoystickConfig.Instance?.EnableMobileControls == true

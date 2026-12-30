@@ -47,7 +47,10 @@ public partial class MobileInventorySystem
 		var inventory = new MobileInventoryLayout(PlayerInput.RealScreenWidth, PlayerInput.RealScreenHeight);
 		var size = panel.GetOuterDimensions();
 		var position = inventory.ReforgeWindowPosition(new Vector2(size.Width, size.Height), scale);
-		if (panel.Left.Pixels == position.X && panel.Top.Pixels == position.Y) return;
+		if (panel.Parent != null) position -= panel.Parent.GetInnerDimensions().Position();
+		if (panel.HAlign == 0 && panel.VAlign == 0 && panel.Left.Percent == 0 && panel.Top.Percent == 0
+			&& panel.Left.Pixels == position.X && panel.Top.Pixels == position.Y) return;
+		panel.HAlign = panel.VAlign = 0;
 		panel.Left.Set(position.X, 0);
 		panel.Top.Set(position.Y, 0);
 		panel.Recalculate();
