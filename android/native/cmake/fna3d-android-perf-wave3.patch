@@ -61,7 +61,7 @@ index 58503e4..7f4de58 100644
  	if (renderer->backbuffer->type == BACKBUFFER_TYPE_OPENGL)
  	{
  		OPENGL_INTERNAL_DisposeBackbuffer(renderer);
-@@ -1661,6 +1697,242 @@ static void OPENGL_PublishPerfDiagnostics(OpenGLRenderer *renderer)
+@@ -1661,6 +1697,244 @@ static void OPENGL_PublishPerfDiagnostics(OpenGLRenderer *renderer)
  	renderer->perfPublishTimestamp = now;
  }
  
@@ -217,6 +217,7 @@ index 58503e4..7f4de58 100644
 +	if (renderer->alphaBlendEnable) renderer->glDisable(GL_BLEND);
 +	if (renderer->zEnable) renderer->glDisable(GL_DEPTH_TEST);
 +	if (renderer->stencilEnable) renderer->glDisable(GL_STENCIL_TEST);
++	if (renderer->scissorTestEnable) renderer->glDisable(GL_SCISSOR_TEST);
 +	if (renderer->cullFrontFace != FNA3D_CULLMODE_NONE) renderer->glDisable(GL_CULL_FACE);
 +	if (renderer->colorWriteEnable != FNA3D_COLORWRITECHANNELS_ALL) renderer->glColorMask(1, 1, 1, 1);
 +
@@ -297,6 +298,7 @@ index 58503e4..7f4de58 100644
 +	if (renderer->alphaBlendEnable) renderer->glEnable(GL_BLEND);
 +	if (renderer->zEnable) renderer->glEnable(GL_DEPTH_TEST);
 +	if (renderer->stencilEnable) renderer->glEnable(GL_STENCIL_TEST);
++	if (renderer->scissorTestEnable) renderer->glEnable(GL_SCISSOR_TEST);
 +	if (renderer->cullFrontFace != FNA3D_CULLMODE_NONE) renderer->glEnable(GL_CULL_FACE);
 +	return 1;
 +}

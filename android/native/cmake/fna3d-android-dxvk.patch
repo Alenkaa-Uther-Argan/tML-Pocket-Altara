@@ -107,7 +107,7 @@ diff --git a/src/FNA3D_Driver_D3D11.c b/src/FNA3D_Driver_D3D11.c
  	ID3D11DeviceContext_OMSetRenderTargets(
  		renderer->context,
  		numRenderTargets,
-@@ -5235,7 +5313,37 @@
+@@ -5235,7 +5313,49 @@
  		return 0;
  	}
  #ifdef USE_SDL3
@@ -116,18 +116,30 @@ diff --git a/src/FNA3D_Driver_D3D11.c b/src/FNA3D_Driver_D3D11.c
 +     * Give DXVK the same Vulkan entry point used by SDL to create surfaces. */
 +#ifdef __ANDROID__
 +    const char *loaderName = SDL_GetHint(SDL_HINT_VULKAN_LIBRARY);
++    const char *effectiveName = (loaderName && *loaderName) ? loaderName : "libvulkan.so";
 +    static void *loader;
++    static char loadedName[512];
 +    void *proc = NULL;
++    if (loader && SDL_strcmp(loadedName, effectiveName) != 0) {
++        dlclose(loader);
++        loader = NULL;
++        loadedName[0] = '\0';
++    }
 +    if (!loader && loaderName && *loaderName) {
 +        loader = dlopen(loaderName, RTLD_NOW | RTLD_LOCAL);
 +        proc = loader ? dlsym(loader, "vkGetInstanceProcAddr") : NULL;
-+        if (!proc && loader) {
++        if (proc) {
++            SDL_strlcpy(loadedName, loaderName, sizeof(loadedName));
++        } else if (loader) {
 +            dlclose(loader);
 +            loader = NULL;
 +        }
 +    }
 +    if (!loader) {
 +        loader = dlopen("libvulkan.so", RTLD_NOW | RTLD_LOCAL);
++        if (loader) {
++            SDL_strlcpy(loadedName, "libvulkan.so", sizeof(loadedName));
++        }
 +    }
 +    if (!proc && loader) {
 +        proc = dlsym(loader, "vkGetInstanceProcAddr");

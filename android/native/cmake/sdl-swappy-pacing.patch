@@ -253,7 +253,7 @@ index 6487738..84170b7 100644
  
          if (presentResult == VK_SUCCESS || presentResult == VK_SUBOPTIMAL_KHR || presentResult == VK_ERROR_OUT_OF_DATE_KHR) {
              // If presenting, the swapchain is using the in-flight fence
-@@ -12158,21 +12325,109 @@ static Uint8 VULKAN_INTERNAL_CreateLogicalDevice(
+@@ -12158,21 +12325,115 @@ static Uint8 VULKAN_INTERNAL_CreateLogicalDevice(
      deviceCreateInfo.pQueueCreateInfos = &queueCreateInfo;
      deviceCreateInfo.enabledLayerCount = 0;
      deviceCreateInfo.ppEnabledLayerNames = NULL;
@@ -321,6 +321,12 @@ index 6487738..84170b7 100644
 +        }
 +        deviceExtensions = (const char **)SDL_malloc(
 +            (baseExtensionCount + swappyExtCount) * sizeof(const char *));
++        if (deviceExtensions == NULL) {
++            SDL_free(swappyRequiredExts);
++            SDL_free(swappyRequiredExtsData);
++            SDL_free(availExts);
++            return 0;
++        }
 +        CreateDeviceExtensionArray(&renderer->supports, deviceExtensions);
 +        for (Uint32 i = 0; i < swappyExtCount; i += 1) {
 +            const char *candidate = swappyRequiredExts[i];
