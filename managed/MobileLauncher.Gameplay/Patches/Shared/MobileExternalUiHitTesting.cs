@@ -191,6 +191,11 @@ public sealed partial class MobileExternalUiSystem
 		baseLayers.Clear();
 	}
 
+	internal static void MarkModLayer(GameInterfaceLayer layer)
+	{
+		if (layer != null) modLayers.Add(layer);
+	}
+
 	internal static void CaptureLayerOrder(List<GameInterfaceLayer> layers)
 	{
 		layerOrder.Clear();
@@ -289,13 +294,17 @@ public sealed partial class MobileExternalUiSystem
 			using var spriteScope = MobileSpriteLayerLayout.Begin(layer);
 			if (drawingUiLayer != null && (HasSavedLegacyLayer(drawingUiLayer) || HasSavedSilkyLayout(layer) || IsInnoVaultLayer(layer)))
 				MobileSpriteLayerLayout.PreferElementAdapter();
-			bool observe = bag?.WatchingDrag == true;
+			bool observeDrag = bag?.WatchingDrag == true;
+			bool observeTouch = !passive && foreign && !Main.gameMenu && !MobileDirectPointer.InterfaceActive && MobileDirectPointer.HasContact;
+			bool observe = observeDrag || observeTouch;
 			bool blocked = Main.blockMouse, overUi = observe && Main.LocalPlayer.mouseInterface;
 			bool result = !passive && layer.Active && MobileNpcDialogSystem.RoutesLayer(layer.Name)
 				? MobileNpcDialogSystem.DrawModLayer(orig, layer)
 				: orig(layer);
-			if (observe && (!blocked && Main.blockMouse || !overUi && Main.LocalPlayer.mouseInterface))
-				bag.ObserveDragClaim(layer.Name);
+			if (observe && (!blocked && Main.blockMouse || !overUi && Main.LocalPlayer.mouseInterface)) {
+				if (observeTouch && MobileDirectPointer.HasContact) MobileDirectPointer.ClaimInterface();
+				if (observeDrag) bag.ObserveDragClaim(layer.Name);
+			}
 			if (drawingUiLayer != null) { RecordLegacyLayer(layer.Name); finishedLayers.Add(layer.Name); }
 			RecordSilkyLayer(layer);
 			spriteScope.Complete();
@@ -440,7 +449,8 @@ public sealed partial class MobileExternalUiSystem
 
 	internal static UIElement FrontmostModRoot(Vector2 point) => FrontmostPanel(point, out _, out _)?.Root;
 	internal static bool HitsModPopup(Vector2 point) => !Main.hideUI && !Main.mapFullscreen && !Main.gameMenu
-		&& (CreateWandUiAt(point) != null || (HitsForeignInterface(point) || CellAt(point).HasValue || PlacedInnoVaultAt(point).HasValue || PlacedSpriteAt(point).HasValue)
+		&& (HitsInteractiveOverlay(point) || CreateWandUiAt(point) != null
+			|| (HitsForeignInterface(point) || CellAt(point).HasValue || PlacedInnoVaultAt(point).HasValue || PlacedSpriteAt(point).HasValue)
 			&& !HotbarAbovePanels(point));
 
 	// The hotbar replaces the vanilla layer and can be below a real popup even

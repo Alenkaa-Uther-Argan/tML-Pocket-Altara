@@ -561,6 +561,7 @@ internal static partial class MobileWorldInteraction
 
 	private static bool OverUi(Vector2 point)
 	{
+		if (MobileExternalUiSystem.HitsInteractiveOverlay(point)) return true;
 		if (MobileChatSystem.BlocksControl(point)) return true;
 		// The bag hit-tests each finger. Vanilla's hover flags can still refer to a slot
 		// even when the next finger starts on an uncovered tile.

@@ -106,8 +106,9 @@ internal static class MobileDirectPointer
     private static void UpdateInterfaceTap(bool wasHeld)
     {
         long now = System.Environment.TickCount64;
-        bool eligible = Main.playerInventory && !Main.hideUI && !Main.mapFullscreen
-            && !Main.ingameOptionsWindow && Main.mouseItem.IsAir && MobileTouchInput.UsingTouch;
+        bool eligible = (Main.playerInventory || MobileExternalUiSystem.HitsForeignInterface(owner.Position))
+            && !Main.hideUI && !Main.mapFullscreen && !Main.ingameOptionsWindow
+            && Main.mouseItem.IsAir && MobileTouchInput.UsingTouch;
         if (!eligible || owner.Active && !owner.InterfaceActive) firstTarget = null;
         if (!owner.Active) {
             if (now - tapTime > MobileInventorySystem.TouchDoubleTapMs) firstTarget = null;

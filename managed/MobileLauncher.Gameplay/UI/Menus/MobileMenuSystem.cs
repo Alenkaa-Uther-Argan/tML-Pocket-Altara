@@ -244,7 +244,7 @@ public partial class MobileMenuSystem : MobileSystem
 		}
 	}
 
-	internal static bool EditingInterfaceLayout => MobileControlsSession.Get<MobileMenuSystem>().interfaceEditor.IsOpen;
+	internal static bool EditingInterfaceLayout => MobileControlsSession.TryGet<MobileMenuSystem>(out var menu) && menu.interfaceEditor.IsOpen;
 	internal static bool IsPauseMenuOpen => Main.ingameOptionsWindow
 		&& MobileControlsSession.Get<MobileMenuSystem>() is { session: true, page: Page.Pause };
 	internal static bool UsesDirectEditorTouch => MobileTitleEditor.Active || Main.ingameOptionsWindow
