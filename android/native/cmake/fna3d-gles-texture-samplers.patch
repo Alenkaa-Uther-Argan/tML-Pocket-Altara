@@ -317,7 +317,7 @@
  			/* Remove this texture from the sampler cache */
  			renderer->textures[i] = &NullTexture;
  		}
-@@ -7145,6 +7300,16 @@
+@@ -7145,6 +7300,17 @@
  		);
  	}
  
@@ -329,6 +329,7 @@
 +		{
 +			renderer->maxSamplerAnisotropy = SDL_min(renderer->maxSamplerAnisotropy, renderer->qualityMaxAnisotropy);
 +		}
++		renderer->maxSamplerAnisotropy = SDL_max(1, renderer->maxSamplerAnisotropy);
 +	}
 +
  	renderer->astcEncoder = NULL;

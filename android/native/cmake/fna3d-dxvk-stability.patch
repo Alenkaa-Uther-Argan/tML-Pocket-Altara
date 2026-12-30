@@ -2,7 +2,23 @@ diff --git a/MojoShader/mojoshader_d3d11.c b/MojoShader/mojoshader_d3d11.c
 index 3b5f5c7..7b03b8c 100644
 --- a/MojoShader/mojoshader_d3d11.c
 +++ b/MojoShader/mojoshader_d3d11.c
-@@ -183,8 +183,20 @@ typedef struct MOJOSHADER_d3d11Context
+@@ -136,13 +136,15 @@ typedef struct d3d11ShaderMap
+         struct
+         {
+             MOJOSHADER_d3d11Shader *vshader;
++            uint64 vshaderGen;
+         } pixel;
+     };
+ } d3d11ShaderMap;
+
+ typedef struct MOJOSHADER_d3d11Shader
+ {
+     const MOJOSHADER_parseData *parseData;
++    uint64 shaderGen;
+     uint32 refcount;
+     ID3D11Buffer *ubo;
+     size_t buflen;
+@@ -183,8 +185,21 @@ typedef struct MOJOSHADER_d3d11Context
      // Currently bound vertex and pixel shaders.
      MOJOSHADER_d3d11Shader *vertexShader;
      MOJOSHADER_d3d11Shader *pixelShader;
@@ -11,6 +27,7 @@ index 3b5f5c7..7b03b8c 100644
 +    ID3D11Buffer *boundVSUbo;
 +    ID3D11Buffer *boundPSUbo;
 +    unsigned long long boundVSHash;
++    uint64 nextShaderGen;
 +    int boundVSUboDirty;
 +    int boundPSUboDirty;
      int vertexNeedsBound;
@@ -155,6 +172,15 @@ index 3b5f5c7..7b03b8c 100644
 
      return ctx;
 
+@@ -982,7 +1032,8 @@ MOJOSHADER_d3d11Shader *MOJOSHADER_d3d11CompileShader(
+     if (retval == NULL)
+         goto compile_shader_fail;
+
+     retval->parseData = pd;
++    retval->shaderGen = ++ctx->nextShaderGen;
+     retval->refcount = 1;
+     retval->ubo = NULL;
+     retval->constantData = NULL;
 @@ -1037,24 +1088,59 @@ void MOJOSHADER_d3d11DeleteShader(
              shader->refcount--;
          else
@@ -265,7 +291,7 @@ index 3b5f5c7..7b03b8c 100644
      {
          for (int i = 0; i < vshader->numMaps; i++)
          {
-@@ -1261,12 +1367,10 @@ int MOJOSHADER_d3d11ProgramReady(
+@@ -1261,17 +1367,16 @@ int MOJOSHADER_d3d11ProgramReady(
              set_error("Vertex shader was not found, did you call d3d11CompileVertexShader?");
              return -1;
          } // if
@@ -279,7 +305,16 @@ index 3b5f5c7..7b03b8c 100644
      {
          // Is there already a mapping for the current vertex shader?
          for (int i = 0; i < pshader->numMaps; i++)
-@@ -1297,22 +1401,41 @@ int MOJOSHADER_d3d11ProgramReady(
+         {
+-            if (pshader->shaderMaps[i].pixel.vshader == vshader)
++            if (pshader->shaderMaps[i].pixel.vshader == vshader &&
++                pshader->shaderMaps[i].pixel.vshaderGen == vshader->shaderGen)
+             {
+                 realPS = (ID3D11PixelShader *) pshader->shaderMaps[i].val;
+                 break;
+@@ -1296,23 +1401,43 @@ int MOJOSHADER_d3d11ProgramReady(
+             pshader->shaderMaps[pshader->numMaps].pixel.vshader = vshader;
++            pshader->shaderMaps[pshader->numMaps].pixel.vshaderGen = vshader->shaderGen;
              pshader->shaderMaps[pshader->numMaps].val = realPS;
              pshader->numMaps++;
          } // if
@@ -511,7 +546,9 @@ index ff10134..982f0c7 100644
  	}
 
  	/* Set colorspace, if applicable */
-@@ -2980,10 +3042,30 @@ static void D3D11_INTERNAL_CreateBackbuffer(
+@@ -2979,11 +3041,33 @@ static void D3D11_INTERNAL_CreateBackbuffer(
++				SDL_LockMutex(renderer->ctxLock);
+ 				ID3D11DeviceContext_ClearState(renderer->context);
  				ID3D11DeviceContext_Flush(renderer->context);
 
  				/* Purge shadow state. This sucks. -kg */
@@ -540,6 +577,7 @@ index ff10134..982f0c7 100644
 +				{
 +					MOJOSHADER_d3d11BindShaders(renderer->shaderContext, NULL, NULL);
 +				}
++				SDL_UnlockMutex(renderer->ctxLock);
 
  				D3D11_INTERNAL_CreateSwapChain(
  					renderer,
