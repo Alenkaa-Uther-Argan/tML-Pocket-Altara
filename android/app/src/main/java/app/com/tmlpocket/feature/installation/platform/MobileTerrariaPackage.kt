@@ -70,7 +70,7 @@ internal object MobileTerrariaPackage {
     }
 
     // Refresh installed content on the next explicit conversion after changing output rules.
-    private const val CONVERTER_REVISION = 12
+    private const val CONVERTER_REVISION = 13
 
     fun fingerprint(info: PackageInfo): String =
         "${info.packageName}:${info.longVersionCode}:${info.lastUpdateTime}:$CONVERTER_REVISION"
