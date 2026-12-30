@@ -53,7 +53,10 @@ fn frame_image(source: Image, width: i32, height: i32) -> ConvResult<Image> {
     if width == 0 && height == 0 {
         return Ok(source);
     }
-    require(width >= 2 && height >= 2, "Invalid control frame size")?;
+    require(
+        width >= 2 && height >= 2 && source.width >= 2 && source.height >= 2,
+        "Invalid control frame size",
+    )?;
     let mut result = Image::new(width, height)?;
     for y in 0..height {
         let sy = frame_sample(y, height, source.height);
@@ -139,8 +142,9 @@ fn recolor(image: &mut Image, reader: &mut Reader<'_>) -> ConvResult<()> {
     Ok(())
 }
 
-fn iris(image: &mut Image) {
+fn iris(image: &mut Image) -> ConvResult<()> {
     // Keep the iris mask white so the character creator can tint it.
+    require(image.width >= 10 && image.height >= 10, "Invalid iris image size")?;
     let cx = image.width / 2;
     let cy = image.height / 2;
     let sample_off = image.offset(cx, cy - 5);
@@ -169,6 +173,7 @@ fn iris(image: &mut Image) {
             }
         }
     }
+    Ok(())
 }
 
 fn write_raw_image(path: &Path, mut image: Image) -> ConvResult<()> {
@@ -342,7 +347,7 @@ pub fn extract_control_art(
                 img = outline(&img)?;
             }
             if (flags & 8) != 0 {
-                iris(&mut img);
+                iris(&mut img)?;
             }
             write_raw_image(&output.join(format!("{name}.rawimg")), img)?;
             extracted += 1;

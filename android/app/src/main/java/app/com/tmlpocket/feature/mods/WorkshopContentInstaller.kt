@@ -199,10 +199,12 @@ internal class WorkshopContentInstaller(
         val roots = destination.listFiles().orEmpty()
         if (roots.size == 1 && roots.single().isDirectory) {
             val nested = roots.single()
-            nested.listFiles().orEmpty().forEach { child ->
+            val staged = File(destination, ".unwrap-${System.nanoTime()}")
+            Files.move(nested.toPath(), staged.toPath())
+            staged.listFiles().orEmpty().forEach { child ->
                 Files.move(child.toPath(), File(destination, child.name).toPath())
             }
-            nested.delete()
+            staged.delete()
         }
     }
 

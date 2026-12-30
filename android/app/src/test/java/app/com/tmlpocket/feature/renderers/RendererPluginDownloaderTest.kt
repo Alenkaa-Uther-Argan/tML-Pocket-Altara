@@ -1,6 +1,7 @@
 package app.com.tmlpocket.feature.renderers
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -48,5 +49,21 @@ class RendererPluginDownloaderTest {
             assertTrue(plugin.sha256 != null && shaRe.matches(plugin.sha256))
             assertTrue(plugin.sizeBytes > 0L)
         }
+    }
+
+    @Test
+    fun validatesSafeAssetNamesAndAllowedGitHubHosts() {
+        assertTrue(RendererPluginDownloader.isSafeAssetName("tml-dxvk-arm64.apk"))
+        assertFalse(RendererPluginDownloader.isSafeAssetName("../evil.apk"))
+        assertFalse(RendererPluginDownloader.isSafeAssetName("dir/evil.apk"))
+        assertFalse(RendererPluginDownloader.isSafeAssetName("dir\\evil.apk"))
+        assertFalse(RendererPluginDownloader.isSafeAssetName("not-an-apk.zip"))
+
+        assertTrue(RendererPluginDownloader.isAllowedDownloadHost("api.github.com"))
+        assertTrue(RendererPluginDownloader.isAllowedDownloadHost("github.com"))
+        assertTrue(RendererPluginDownloader.isAllowedDownloadHost("release-assets.githubusercontent.com"))
+        assertFalse(RendererPluginDownloader.isAllowedDownloadHost("evil.example.com"))
+        assertFalse(RendererPluginDownloader.isAllowedDownloadHost("github.com.evil.example"))
+        assertFalse(RendererPluginDownloader.isAllowedDownloadHost(null))
     }
 }

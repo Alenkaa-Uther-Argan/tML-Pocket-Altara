@@ -1023,7 +1023,13 @@ class MainActivity : ComponentActivity() {
         val rendererOpts = ui.state.optJSONArray("renderers").objects()
         val isAngle = rendererOpts.any { it.optString("identity") == rName && it.optString("backend") == "angle" }
         val supportsAstc = rName == "native" || isAngle || rName == "vulkan"
-        val astcEnabled = supportsAstc && p.optBoolean("textureMemorySaving", false)
+        val astcEnabled = app.com.tmlpocket.core.runtime.GameRuntime.resolveTextureMemorySaving(
+            preferences = p,
+            supportsAstc = supportsAstc,
+            recommendedTier = recTier,
+            totalRamMiB = totalRam.toLong(),
+            is64Bit = is64,
+        ).enabled
         val report = buildString {
             appendLine("Device: $deviceLine")
             if (totalRam > 0) appendLine("RAM: ${fmtM(totalRam)} total (${fmtM(availRam)} free)")

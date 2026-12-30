@@ -1,12 +1,16 @@
 package app.com.tmlpocket.feature.releases
 
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
+import java.io.InputStream
 import java.io.InterruptedIOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.util.Locale
 import java.util.UUID
 import java.util.zip.ZipFile
 import org.json.JSONArray
@@ -15,10 +19,37 @@ import org.json.JSONObject
 internal object LauncherRelease {
     const val REPOSITORY = "FireworkSky/tML-Pocket-Launcher"
     const val RELEASES_PAGE = "https://github.com/$REPOSITORY/releases/latest"
+    internal const val MAX_API_RESPONSE_BYTES = 4 * 1024 * 1024
+    internal const val MAX_APK_DOWNLOAD_BYTES = 256L * 1024L * 1024L
+
+    internal fun isAllowedGitHubHost(host: String?): Boolean {
+        val lower = host?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        return lower == "api.github.com" ||
+            lower == "github.com" ||
+            lower == "objects.githubusercontent.com" ||
+            lower.endsWith(".githubusercontent.com")
+    }
+
+    internal fun readBoundedUtf8(stream: InputStream, maxBytes: Int = MAX_API_RESPONSE_BYTES): String {
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(8192)
+        var total = 0
+        stream.use { input ->
+            while (true) {
+                val read = input.read(buf)
+                if (read < 0) break
+                total += read
+                if (total > maxBytes) throw IOException("GitHub API response exceeded $maxBytes bytes")
+                out.write(buf, 0, read)
+            }
+        }
+        return out.toString(Charsets.UTF_8.name())
+    }
 
     fun latest(packageName: String, supportedAbis: List<String>): JSONObject {
         val url = URL("https://api.github.com/repos/$REPOSITORY/releases/latest")
         val connection = url.openConnection() as HttpURLConnection
+        connection.instanceFollowRedirects = false
         connection.connectTimeout = 8000
         connection.readTimeout = 12000
         connection.setRequestProperty("Accept", "application/vnd.github+json")
@@ -26,7 +57,7 @@ internal object LauncherRelease {
         try {
             val status = connection.responseCode
             check(status == 200) { "GitHub HTTP $status" }
-            val release = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+            val release = JSONObject(readBoundedUtf8(connection.inputStream, MAX_API_RESPONSE_BYTES))
             check(!release.optBoolean("draft") && !release.optBoolean("prerelease"))
             val tag = release.getString("tag_name")
             val htmlUrl = release.optString("html_url").ifBlank { "https://github.com/$REPOSITORY/releases/tag/$tag" }
@@ -117,6 +148,8 @@ internal object LauncherRelease {
         expectedBytes: Long = -1L,
     ): File {
         require(url.startsWith("https://", ignoreCase = true)) { "Invalid APK download URL" }
+        require(isAllowedGitHubHost(URL(url).host)) { "Disallowed APK download host" }
+        require(expectedBytes <= MAX_APK_DOWNLOAD_BYTES) { "APK download exceeds size limit" }
         val parent = destFile.parentFile ?: error("Missing update directory")
         parent.mkdirs()
         val partFile = File(parent, "${destFile.name}.${UUID.randomUUID()}.part")
@@ -127,7 +160,10 @@ internal object LauncherRelease {
             var redirects = 0
             while (true) {
                 if (isCancelled()) throw InterruptedIOException("Cancelled")
-                val next = URL(currentUrl).openConnection() as HttpURLConnection
+                val parsed = URL(currentUrl)
+                require(parsed.protocol.equals("https", ignoreCase = true)) { "Insecure redirect" }
+                require(isAllowedGitHubHost(parsed.host)) { "Disallowed redirect host" }
+                val next = parsed.openConnection() as HttpURLConnection
                 next.connectTimeout = 12_000
                 next.readTimeout = 20_000
                 next.instanceFollowRedirects = false
@@ -139,8 +175,9 @@ internal object LauncherRelease {
                     val loc = next.getHeaderField("Location").orEmpty()
                     next.disconnect()
                     require(loc.isNotBlank() && redirects < 8) { "Too many redirects" }
-                    val resolved = URL(URL(currentUrl), loc).toString()
+                    val resolved = URL(parsed, loc).toString()
                     require(resolved.startsWith("https://", ignoreCase = true)) { "Insecure redirect" }
+                    require(isAllowedGitHubHost(URL(resolved).host)) { "Disallowed redirect host" }
                     currentUrl = resolved
                     redirects++
                     continue
@@ -150,9 +187,12 @@ internal object LauncherRelease {
                 break
             }
 
-            val activeConn = conn!!
+            val activeConn = checkNotNull(conn)
             val total = activeConn.contentLengthLong
             val effectiveTotal = if (total > 0L) total else expectedBytes
+            if (effectiveTotal > MAX_APK_DOWNLOAD_BYTES) {
+                throw IOException("APK download exceeds size limit")
+            }
             var done = 0L
             var lastEmitNs = 0L
             val buf = ByteArray(32 * 1024)
@@ -162,8 +202,11 @@ internal object LauncherRelease {
                         if (isCancelled()) throw InterruptedIOException("Cancelled")
                         val n = input.read(buf)
                         if (n == -1) break
-                        output.write(buf, 0, n)
                         done += n
+                        if (done > MAX_APK_DOWNLOAD_BYTES) {
+                            throw IOException("APK download exceeds size limit")
+                        }
+                        output.write(buf, 0, n)
                         val now = System.nanoTime()
                         if (now - lastEmitNs >= 80_000_000L) {
                             lastEmitNs = now

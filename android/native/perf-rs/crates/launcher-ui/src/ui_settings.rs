@@ -496,14 +496,13 @@ fn draw_settings_panel(
     h += pad_y - 2.0 * dp;
 
     let panel_r = Rect::new(pane_rect.x, start_y, pane_rect.w, h);
+    let panel_base = *hit_id;
+    let header_slots: u32 = if single_picker { 0 } else { 8 };
+    let block_stride: u32 = if single_picker { 1 } else { 128 };
+    let panel_total = header_slots.wrapping_add((panel.blocks.len() as u32).wrapping_mul(block_stride));
     if !is_visible_y(start_y, h, pane_rect, dp) {
-        // A single picker consumes one ID. Keep subsequent actions stable during scrolling.
-        let reserved = if single_picker {
-            1
-        } else {
-            panel.blocks.len() as u32 * 24 + 8
-        };
-        *hit_id = hit_id.wrapping_add(reserved);
+        // Reserve deterministic panel+block slots so culling never shifts downstream IDs.
+        *hit_id = panel_base.wrapping_add(panel_total);
         return panel_r.bottom();
     }
 
@@ -661,7 +660,10 @@ fn draw_settings_panel(
         for (idx, (block, &bh)) in panel.blocks.iter().zip(block_heights.iter()).enumerate() {
             let br = Rect::new(inner_x, cy, inner_w, bh);
             if is_visible_y(cy, bh, pane_rect, dp) {
-                draw_setting_block(ctrl, state, block, palette, br, dp, hit_id, atlas, list);
+                let mut block_hit = panel_base
+                    .wrapping_add(header_slots)
+                    .wrapping_add((idx as u32).wrapping_mul(block_stride));
+                draw_setting_block(ctrl, state, block, palette, br, dp, &mut block_hit, atlas, list);
                 // Clean iOS 26 inset hairline between adjacent setting rows inside a frosted panel
                 if liquid && idx + 1 < total_blocks {
                     let is_div = matches!(block, SettingBlock::Divider { .. })
@@ -680,13 +682,12 @@ fn draw_settings_panel(
                         );
                     }
                 }
-            } else {
-                *hit_id = hit_id.wrapping_add(if single_picker { 1 } else { 24 });
             }
             cy += bh + block_gap;
         }
     }
 
+    *hit_id = panel_base.wrapping_add(panel_total);
     panel_r.bottom()
 }
 
@@ -1944,10 +1945,12 @@ fn draw_setting_block(
                     st_r.h,
                 );
 
-                let can_dec = disp_val > *min;
-                let can_inc = disp_val < *max;
-                let prev_val = (disp_val - *step).clamp(*min, *max);
-                let next_val = (disp_val + *step).clamp(*min, *max);
+                let lo = (*min).min(*max);
+                let hi = (*min).max(*max);
+                let can_dec = disp_val > lo;
+                let can_inc = disp_val < hi;
+                let prev_val = disp_val.saturating_sub(*step).clamp(lo, hi);
+                let next_val = disp_val.saturating_add(*step).clamp(lo, hi);
 
                 let hid_d = next_id(hit_id);
                 let (_, dec_d) = ctrl.push_hit_bounced(

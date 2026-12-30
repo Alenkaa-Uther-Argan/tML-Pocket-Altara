@@ -97,6 +97,7 @@ pub struct TextureAtlas {
     shelf_x: i32,
     shelf_y: i32,
     shelf_h: i32,
+    mid_frame_reset: bool,
     upload_scratch: Vec<u8>,
 }
 
@@ -119,6 +120,7 @@ impl TextureAtlas {
             shelf_x: 0,
             shelf_y: 0,
             shelf_h: 0,
+            mid_frame_reset: false,
             upload_scratch: Vec::new(),
         }
     }
@@ -199,6 +201,10 @@ impl TextureAtlas {
         }
     }
 
+    pub fn take_mid_frame_reset(&mut self) -> bool {
+        core::mem::replace(&mut self.mid_frame_reset, false)
+    }
+
     pub unsafe fn reset_text_cache(&mut self) {
         self.entries.clear();
         self.pending_keys.clear();
@@ -206,6 +212,7 @@ impl TextureAtlas {
         self.shelf_x = 0;
         self.shelf_y = 0;
         self.shelf_h = 0;
+        self.mid_frame_reset = false;
     }
 
     #[cfg(target_os = "android")]
@@ -214,7 +221,13 @@ impl TextureAtlas {
         if idx >= icon_id::COUNT || width <= 0 || height <= 0 {
             return;
         }
-        if rgba.len() < (width as usize) * (height as usize) * 4 {
+        let Some(needed) = (width as usize)
+            .checked_mul(height as usize)
+            .and_then(|px| px.checked_mul(4))
+        else {
+            return;
+        };
+        if rgba.len() < needed {
             return;
         }
         let slot = &mut self.icons[idx];
@@ -231,7 +244,13 @@ impl TextureAtlas {
         if thumb_id == 0 || width <= 0 || height <= 0 {
             return;
         }
-        if rgba.len() < (width as usize) * (height as usize) * 4 {
+        let Some(needed) = (width as usize)
+            .checked_mul(height as usize)
+            .and_then(|px| px.checked_mul(4))
+        else {
+            return;
+        };
+        if rgba.len() < needed {
             return;
         }
         if let Some(existing) = self.thumbs.get_mut(&thumb_id) {
@@ -451,7 +470,10 @@ impl TextureAtlas {
         let w = width.min(self.atlas_size - 4);
         let h = height.min(self.atlas_size - 4);
         let src_stride = width as usize;
-        if alpha.len() < src_stride * (h as usize) {
+        let Some(needed) = src_stride.checked_mul(h as usize) else {
+            return;
+        };
+        if alpha.len() < needed {
             return;
         }
 
@@ -470,6 +492,7 @@ impl TextureAtlas {
             self.shelf_x = 0;
             self.shelf_y = 0;
             self.shelf_h = 0;
+            self.mid_frame_reset = true;
         }
 
         let slot_x = self.shelf_x;

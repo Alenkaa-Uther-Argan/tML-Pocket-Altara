@@ -1,5 +1,6 @@
 #include <SDL3/SDL_stdinc.h>
 #include "dotnet/dotnet_launcher.hpp"
+#include "jni_utf8.hpp"
 
 #include <cstdlib>
 #include <unistd.h>
@@ -52,7 +53,10 @@ int launch_coreclr(const std::string& assembly, const std::vector<std::string>& 
     namespace fs = std::filesystem;
     const auto app = fs::path(assembly).parent_path();
     void* library = dlopen((framework / "libcoreclr.so").c_str(), RTLD_NOW | RTLD_LOCAL);
-    if (!library) throw std::runtime_error(dlerror());
+    if (!library) {
+        const char* err = dlerror();
+        throw std::runtime_error(err ? err : "dlopen(libcoreclr.so) failed");
+    }
     using Initialize = int (*)(const char*, const char*, int, const char**, const char**, void**, unsigned*);
     using Execute = int (*)(void*, unsigned, int, const char**, const char*, unsigned*);
     const auto initialize = reinterpret_cast<Initialize>(dlsym(library, "coreclr_initialize"));
@@ -177,11 +181,9 @@ std::string last_error() {
 extern "C" JNIEXPORT jint JNICALL
 Java_app_com_tmlpocket_core_platform_NativeCoreClr_nativeChdir(JNIEnv* env, jclass, jstring path) {
     if (path == nullptr) return -1;
-    const char* chars = env->GetStringUTFChars(path, nullptr);
-    if (chars == nullptr) return -1;
-    const int result = chdir(chars);
-    env->ReleaseStringUTFChars(path, chars);
-    return result;
+    const std::string utf8 = mobile_launcher::jni::jstring_to_utf8(env, path);
+    if (utf8.empty()) return -1;
+    return chdir(utf8.c_str());
 }
 
 extern "C" JNIEXPORT jint JNICALL
@@ -192,23 +194,16 @@ Java_app_com_tmlpocket_core_platform_NativeCoreClr_nativeSetEnv(
     jstring value
 ) {
     if (name == nullptr || value == nullptr) return -1;
-    const char* name_chars = env->GetStringUTFChars(name, nullptr);
-    const char* value_chars = env->GetStringUTFChars(value, nullptr);
-    if (name_chars == nullptr || value_chars == nullptr) {
-        if (name_chars != nullptr) env->ReleaseStringUTFChars(name, name_chars);
-        if (value_chars != nullptr) env->ReleaseStringUTFChars(value, value_chars);
-        return -1;
-    }
+    const std::string name_utf8 = mobile_launcher::jni::jstring_to_utf8(env, name);
+    const std::string value_utf8 = mobile_launcher::jni::jstring_to_utf8(env, value);
+    if (name_utf8.empty()) return -1;
     // SDL3 snapshots the environment before the launcher selects a renderer.
-    const int result = SDL_setenv_unsafe(name_chars, value_chars, 1);
-    env->ReleaseStringUTFChars(name, name_chars);
-    env->ReleaseStringUTFChars(value, value_chars);
-    return result;
+    return SDL_setenv_unsafe(name_utf8.c_str(), value_utf8.c_str(), 1);
 }
 
 extern "C" JNIEXPORT jstring JNICALL
 Java_app_com_tmlpocket_core_platform_NativeCoreClr_nativeLastError(JNIEnv* env, jclass) {
-    return env->NewStringUTF(mobile_launcher::dotnet::last_error().c_str());
+    return mobile_launcher::jni::utf8_to_jstring(env, mobile_launcher::dotnet::last_error().c_str());
 }
 
 extern "C" JNIEXPORT jint JNICALL

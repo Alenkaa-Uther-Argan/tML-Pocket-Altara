@@ -675,6 +675,7 @@ internal class LauncherController(private val context: Context) {
         when (name) {
             "settings.save" -> {
                 if (!closed) worker.execute {
+                    var savedVer = 0L
                     val result = runCatching {
                         val patch = params.getJSONObject("preferences")
                         check(!busy || LauncherSettings.INSTANCE_FIELDS.none { patch.has(it) }) {
@@ -694,12 +695,14 @@ internal class LauncherController(private val context: Context) {
                                 }
                             }
                         } finally {
-                            preferencesVersion.incrementAndGet()
+                            savedVer = preferencesVersion.incrementAndGet()
                         }
                     }
                     main.post {
                         if (!closed) {
-                            result.getOrNull()?.let { cachedPreferences = it }
+                            if (savedVer != 0L && preferencesVersion.get() == savedVer) {
+                                result.getOrNull()?.let { cachedPreferences = it }
+                            }
                             reply(result)
                             emit()
                         }
@@ -708,56 +711,81 @@ internal class LauncherController(private val context: Context) {
                 return
             }
             "engineEffects.save" -> {
-                reply(runCatching {
-                    check(!busy) { "Another task is running. Wait for it to finish or cancel it." }
-                    val recommended = recommendedEngineTier()
-                    val saved = EngineEffectsConfig.save(gameStorage.userData(), params, recommended)
-                    if ("mobile-perf" !in patches.enabledBuiltinIds()) {
-                        patches.toggle("mobile-perf", true, null)
+                if (!closed) worker.execute {
+                    val result = runCatching {
+                        check(!gameRunning()) { "Close the game before changing performance settings." }
+                        check(!busy) { "Another task is running. Wait for it to finish or cancel it." }
+                        val recommended = recommendedEngineTier()
+                        val saved = EngineEffectsConfig.save(gameStorage.userData(), params, recommended)
+                        if ("mobile-perf" !in patches.enabledBuiltinIds()) {
+                            patches.toggle("mobile-perf", true, null)
+                        }
+                        saved to patches.list()
                     }
-                    data.put("engineEffects", saved)
-                    data.put("patches", patches.list())
-                    saved
-                })
-                emit()
+                    main.post {
+                        if (!closed) {
+                            result.getOrNull()?.let { (saved, patchList) ->
+                                data.put("engineEffects", saved)
+                                data.put("patches", patchList)
+                            }
+                            reply(result.map { it.first })
+                            emit()
+                        }
+                    }
+                }
+                return
             }
             "engineEffects.applyRecommended" -> {
-                reply(runCatching {
-                    check(!busy) { "Another task is running. Wait for it to finish or cancel it." }
-                    val memInfo = readMemoryInfo()
-                    val totalRamMiB = memInfo.totalMem.coerceAtLeast(0L) / (1024L * 1024L)
-                    val availRamMiB = memInfo.availMem.coerceAtLeast(0L) / (1024L * 1024L)
-                    val recommended = recommendedEngineTier(memInfo)
-                    val saved = EngineEffectsConfig.save(
-                        gameStorage.userData(),
-                        JSONObject().put("tier", recommended),
-                        recommended,
-                    )
-                    if ("mobile-perf" !in patches.enabledBuiltinIds()) {
-                        patches.toggle("mobile-perf", true, null)
-                    }
-                    val prefPatch = JSONObject()
-                        .put("performanceProfile", if (recommended == "flagship") "high" else "balanced")
-                        .put("adpfEnabled", true)
-                        .put("swappyEnabled", true)
-                        .put("modLoadFastPath", true)
-                    if (recommended == "low" || totalRamMiB in 1L..8192L || availRamMiB in 1L..3499L) {
-                        prefPatch.put("textureMemorySaving", true)
-                    }
-                    if (recommended == "low" || recommended == "mid") {
-                        prefPatch.put("gameFrameRateCap", 60)
-                    }
-                    preferencesVersion.incrementAndGet()
-                    try {
-                        settings.save(prefPatch).also { cachedPreferences = it }
-                    } finally {
+                if (!closed) worker.execute {
+                    var savedVer = 0L
+                    val result = runCatching {
+                        check(!gameRunning()) { "Close the game before changing performance settings." }
+                        check(!busy) { "Another task is running. Wait for it to finish or cancel it." }
+                        val memInfo = readMemoryInfo()
+                        val totalRamMiB = memInfo.totalMem.coerceAtLeast(0L) / (1024L * 1024L)
+                        val recommended = recommendedEngineTier(memInfo)
+                        val saved = EngineEffectsConfig.save(
+                            gameStorage.userData(),
+                            JSONObject().put("tier", recommended),
+                            recommended,
+                        )
+                        if ("mobile-perf" !in patches.enabledBuiltinIds()) {
+                            patches.toggle("mobile-perf", true, null)
+                        }
+                        val prefPatch = JSONObject()
+                            .put("performanceProfile", if (recommended == "flagship") "high" else "balanced")
+                            .put("adpfEnabled", true)
+                            .put("swappyEnabled", true)
+                            .put("modLoadFastPath", true)
+                        if (recommended == "low" || totalRamMiB in 1L..6144L || !android.os.Process.is64Bit()) {
+                            prefPatch.put("textureMemorySaving", true)
+                        }
+                        if (recommended == "low" || recommended == "mid") {
+                            prefPatch.put("gameFrameRateCap", 60)
+                        }
                         preferencesVersion.incrementAndGet()
+                        val updatedPrefs = try {
+                            settings.save(prefPatch)
+                        } finally {
+                            savedVer = preferencesVersion.incrementAndGet()
+                        }
+                        Triple(saved, patches.list(), updatedPrefs)
                     }
-                    data.put("engineEffects", saved)
-                    data.put("patches", patches.list())
-                    saved
-                })
-                emit()
+                    main.post {
+                        if (!closed) {
+                            result.getOrNull()?.let { (saved, patchList, updatedPrefs) ->
+                                if (savedVer != 0L && preferencesVersion.get() == savedVer) {
+                                    cachedPreferences = updatedPrefs
+                                }
+                                data.put("engineEffects", saved)
+                                data.put("patches", patchList)
+                            }
+                            reply(result.map { it.first })
+                            emit()
+                        }
+                    }
+                }
+                return
             }
             "settings.exportPreset" -> {
                 reply(runCatching {
@@ -1216,7 +1244,13 @@ internal class LauncherController(private val context: Context) {
                                 it.name.startsWith("workshop-"))
                     }
                     ?.forEach { check(it.delete()) { "Could not remove ${it.name}." } }
-                releaseCacheFiles().forEach { check(it.delete()) { "Could not remove ${it.name}." } }
+                val protectedPendingApk = activePendingInstallApk?.let { runCatching { it.canonicalFile }.getOrNull() }
+                releaseCacheFiles()
+                    .filterNot {
+                        it.name.endsWith(".part") ||
+                            (protectedPendingApk != null && runCatching { it.canonicalFile }.getOrNull() == protectedPendingApk)
+                    }
+                    .forEach { check(it.delete()) { "Could not remove ${it.name}." } }
                 storage()
             }
             "launch.check" -> checkLaunch(params, cancelled)
@@ -1984,4 +2018,8 @@ internal class LauncherController(private val context: Context) {
         (context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager)
             .runningAppProcesses
             ?.any { it.processName == context.packageName + ":game" } == true
+
+    companion object {
+        @Volatile internal var activePendingInstallApk: File? = null
+    }
 }

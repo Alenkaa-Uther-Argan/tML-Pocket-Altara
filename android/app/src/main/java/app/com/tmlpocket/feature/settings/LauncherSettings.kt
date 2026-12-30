@@ -278,6 +278,7 @@ class LauncherSettings(private val context: Context) {
                 result.put("customResolutionEnabled", false)
             } else if (patch.has("renderResolutionPercent") && !patch.has("customResolutionEnabled")) {
                 result.put("customResolutionEnabled", false)
+                if (!patch.has("fixed1080p")) result.put("fixed1080p", false)
             }
             if (result.optBoolean("customResolutionEnabled")) {
                 val width = result.optInt("customResolutionWidth", 0)

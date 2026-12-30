@@ -37,14 +37,14 @@ HookConfig config{nullptr, compile, nullptr, nullptr, allocate};
 int compile(void* jit, void* info, void* method, unsigned flags, uint8_t** entry, uint32_t* size) {
     Compilation call;
     int result = config.original(jit, info, method, flags, entry, size);
-    if (result == 0 && !call.parent)
+    if (result == 0 && !call.parent && config.notify)
         result = config.notify(jit, info, method, flags, entry, size, result, &call.allocation);
     return result;
 }
 
 void allocate(void* info, AllocMemArgs* args) {
     config.originalAllocate(info, args);
-    if (current) current->allocation = *args;
+    if (current && args) current->allocation = *args;
 }
 }
 
@@ -85,7 +85,7 @@ HookConfig11 config11{nullptr, compile11, nullptr, nullptr, allocate11};
 int compile11(void* jit, void* info, void* method, unsigned flags, uint8_t** entry, uint32_t* size) {
     CompileScope11 call;
     int result = config11.original(jit, info, method, flags, entry, size);
-    if (result == 0 && !call.parent)
+    if (result == 0 && !call.parent && config11.notify)
         result = config11.notify(jit, info, method, flags, entry, size, result, call.writable);
     return result;
 }
