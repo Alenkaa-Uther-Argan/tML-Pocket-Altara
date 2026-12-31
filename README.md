@@ -1,6 +1,10 @@
+> **tML Pocket Altara** (`io.github.alenkaa.tmlpocketaltara`) is a community fork of [FireworkSky/tML-Pocket-Launcher](https://github.com/FireworkSky/tML-Pocket-Launcher) maintained by [`Alenkaa-Uther-Argan`](https://github.com/Alenkaa-Uther-Argan), focused on low-RAM & mid/low-tier GPU Android devices (4–6 GB RAM / Mali-G57).
+>
+> **License & Non-Affiliation:** Released under **GNU GPL-3.0-only** (see [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)). This fork is **not affiliated with or endorsed by** Re-Logic, the tModLoader team, or the upstream `tML-Pocket-Launcher` maintainers.
+
 <div align="center">
 
-<h1>tML Pocket Launcher</h1>
+<h1>tML Pocket Altara</h1>
 
 <img src="docs/branding/tml-pocket-launcher/current/pocket-launcher-192.png" width="80" height="80" alt="tML Pocket Launcher icon" />
 

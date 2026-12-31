@@ -6,8 +6,8 @@
     <string name="game_document_picker_busy">Уже открыто другое окно выбора файлов</string>
     <string name="game_document_picker_failed">Не удалось открыть файловый менеджер</string>
     <string name="game_document_picker_no_uri">Окно выбора файлов не вернуло путь</string>
-    <string name="app_name_infer">tML Pocket Launcher Infer</string>
-    <string name="app_name_antutu">tML Pocket Launcher (AnTuTu)</string>
+    <string name="app_name_infer">tML Pocket Altara Infer</string>
+    <string name="app_name_antutu">tML Pocket Altara (AnTuTu)</string>
     <string name="runtime_switch_game">В разделе «Настройки → Производительность» выберите .NET 11 в поле «Среда выполнения .NET». Установите её и перезапустите игру.</string>
     <string name="runtime_coreclr_failure">Не удалось запустить CoreCLR (код выхода %1$d): %2$s</string>
     <string name="runtime_no_diagnostic">Диагностические данные недоступны</string>
@@ -16,7 +16,7 @@
     <string name="component_runtime_restart">Полностью закройте и снова откройте лаунчер для смены среды выполнения компонентов C#.</string>
     <string name="game_exit_before_first_frame">Игра завершилась до появления первого кадра: %1$s</string>
     <string name="game_exit_to_switch_layout">Выйдите из игры, прежде чем переключать экземпляры или наборы раскладок.</string>
-    <string name="app_name">tML Pocket Launcher</string>
+    <string name="app_name">tML Pocket Altara</string>
     <string name="launch_ready">Подготовка к запуску</string>
     <string name="launch_pe_read">Чтение текстур Terraria PE…</string>
     <string name="launch_pe_warm">Подготовка кеша текстур Terraria PE… %1$d%%</string>
@@ -89,7 +89,7 @@
     <string name="render_report_mods_enabled">Моды, включённые при запуске: %1$s</string>
     <string name="render_report_mods_observed">Моды, добавившие контент: %1$s</string>
     <string name="render_report_frames">Время вывода кадров (среднее, 95-й процентиль и максимум в мс)</string>
-    <string name="app_name_preview">Предварительная версия tML Pocket</string>
+    <string name="app_name_preview">Предварительная версия tML Pocket Altara</string>
     <string name="deck_unavailable">Для запуска клиента Steam нужна сборка ARM64 с поддержкой Steam.</string>
     <string name="deck_storage">Хранилище Steam</string>
     <string name="deck_online_failed">Steamworks недоступен. Попробуйте запустить игру ещё раз.</string>

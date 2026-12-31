@@ -6,8 +6,8 @@
     <string name="game_document_picker_busy">Outro seletor de arquivos está aberto</string>
     <string name="game_document_picker_failed">Não foi possível abrir o gerenciador de arquivos</string>
     <string name="game_document_picker_no_uri">O seletor de arquivos não retornou um local</string>
-    <string name="app_name_infer">tML Pocket Launcher Infer</string>
-    <string name="app_name_antutu">tML Pocket Launcher (AnTuTu)</string>
+    <string name="app_name_infer">tML Pocket Altara Infer</string>
+    <string name="app_name_antutu">tML Pocket Altara (AnTuTu)</string>
     <string name="runtime_switch_game">Em Configurações → Desempenho e execução, altere o ambiente de execução .NET para .NET 11. Instale-o e reinicie o jogo.</string>
     <string name="runtime_coreclr_failure">Falha ao iniciar o CoreCLR (código de saída %1$d): %2$s</string>
     <string name="runtime_no_diagnostic">Nenhum diagnóstico nativo disponível</string>
@@ -16,7 +16,7 @@
     <string name="component_runtime_restart">Feche o inicializador completamente e abra-o novamente para usar o novo ambiente de execução de componentes C#.</string>
     <string name="game_exit_before_first_frame">O jogo foi encerrado antes de exibir o primeiro quadro: %1$s</string>
     <string name="game_exit_to_switch_layout">Saia do jogo antes de trocar de instância ou pacote de controles.</string>
-    <string name="app_name">tML Pocket Launcher</string>
+    <string name="app_name">tML Pocket Altara</string>
     <string name="launch_ready">Preparando o jogo</string>
     <string name="launch_pe_read">Lendo as texturas do Terraria PE…</string>
     <string name="launch_pe_warm">Preparando o cache de texturas do Terraria PE… %1$d%%</string>
@@ -89,7 +89,7 @@
     <string name="render_report_mods_enabled">Mods ativados na inicialização: %1$s</string>
     <string name="render_report_mods_observed">Mods que adicionaram conteúdo: %1$s</string>
     <string name="render_report_frames">Tempos dos quadros exibidos (média, percentil 95 e máximo em ms)</string>
-    <string name="app_name_preview">tML Pocket Prévia</string>
+    <string name="app_name_preview">tML Pocket Altara Prévia</string>
     <string name="deck_unavailable">Para iniciar o cliente Steam, é necessária uma versão ARM64 com suporte ao Steam.</string>
     <string name="deck_storage">Armazenamento do Steam</string>
     <string name="deck_online_failed">Steamworks indisponível. Tente iniciar o jogo novamente.</string>

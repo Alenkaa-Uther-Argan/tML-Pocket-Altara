@@ -22,7 +22,7 @@ import org.json.JSONArray
  */
 object DiscordPresence {
     private const val TAG = "tMLPocketDiscord"
-    private const val APP_NAME = "tML Pocket Launcher"
+    private const val APP_NAME = "tML Pocket Altara"
     private const val CALLBACK_INTERVAL_MS = 500L
     private const val LIVE_UPDATE_MIN_INTERVAL_MS = 4000L
     private const val HIDE_GRACE_MS = 30_000L

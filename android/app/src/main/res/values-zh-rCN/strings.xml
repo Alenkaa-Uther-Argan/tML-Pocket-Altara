@@ -1,11 +1,11 @@
 <resources>
     <string name="settings_language">语言</string>
     <string name="settings_system_language">系统语言</string>
-    <string name="app_name">tML Pocket Launcher</string>
-    <string name="app_name_infer">tML Pocket Launcher Infer</string>
+    <string name="app_name">tML Pocket Altara</string>
+    <string name="app_name_infer">tML Pocket Altara Infer</string>
     <string name="background_mod_loading">正在后台加载游戏模组</string>
     <string name="background_download">正在下载并安装内容</string>
-    <string name="app_name_antutu">tML Pocket Launcher（安兔兔版）</string>
+    <string name="app_name_antutu">tML Pocket Altara（安兔兔版）</string>
     <string name="runtime_switch_game">请在「设置 → 性能与运行」中将「.NET 运行时」切换到 .NET 11，安装后重新启动游戏。</string>
     <string name="runtime_coreclr_failure">CoreCLR 启动失败（退出码 %1$d）：%2$s</string>
     <string name="runtime_no_diagnostic">没有可用的原生诊断信息</string>
@@ -89,7 +89,7 @@
     <string name="game_document_picker_busy">已有文件选择器打开</string>
     <string name="game_document_picker_failed">无法打开文件浏览页</string>
     <string name="game_document_picker_no_uri">文件选择器未返回位置</string>
-    <string name="app_name_preview">tML Pocket 预览版</string>
+    <string name="app_name_preview">tML Pocket Altara 预览版</string>
     <string name="deck_unavailable">启动 Steam 客户端需要使用支持 Steam 的 ARM64 版启动器。</string>
     <string name="deck_storage">Steam 存储用量</string>
     <string name="deck_online_failed">Steamworks 暂不可用，请重新启动游戏。</string>
