@@ -9,9 +9,11 @@ import org.junit.Test
 class AltaraDeviceProfileTest {
 
     @Test
-    fun classifiesInfinixHot50MaliG57AsLowTier() {
-        // Infinix Hot 50 reports ~5.5 GiB (5632 MiB) RAM, upstream classifies Mali-G57 as "low"
-        assertEquals(AltaraDeviceProfile.Tier.LOW, AltaraDeviceProfile.classify(5632L, "low"))
+    fun classifiesInfinixHot50MaliG57AndMt6789AsLowTier() {
+        // Even before EGL cache detects Mali-G57 (when upstream sees "mid"), MT6789 must classify as LOW.
+        assertEquals(AltaraDeviceProfile.Tier.LOW, AltaraDeviceProfile.classify(5673L, "mid", "MT6789"))
+        assertEquals(AltaraDeviceProfile.Tier.LOW, AltaraDeviceProfile.classify(5673L, "low", "MT6789"))
+        assertEquals(AltaraDeviceProfile.Tier.LOW, AltaraDeviceProfile.classify(5673L, "mid", "MediaTek Helio G100"))
     }
 
     @Test
@@ -20,11 +22,23 @@ class AltaraDeviceProfileTest {
         assertEquals(AltaraDeviceProfile.Tier.LOW, AltaraDeviceProfile.classify(3686L, "mid"))
         assertEquals(AltaraDeviceProfile.Tier.LOW, AltaraDeviceProfile.classify(4608L, "mid"))
         // 6 GB phone with mid GPU reports ~5.6 GiB (5734 MiB)
-        assertEquals(AltaraDeviceProfile.Tier.MID, AltaraDeviceProfile.classify(5734L, "mid"))
-        assertEquals(AltaraDeviceProfile.Tier.MID, AltaraDeviceProfile.classify(6656L, "high"))
+        assertEquals(AltaraDeviceProfile.Tier.MID, AltaraDeviceProfile.classify(5734L, "mid", "SM7325"))
+        assertEquals(AltaraDeviceProfile.Tier.MID, AltaraDeviceProfile.classify(6656L, "high", "SM7325"))
         // 8 GB+ phone with high GPU
-        assertEquals(AltaraDeviceProfile.Tier.HIGH, AltaraDeviceProfile.classify(7800L, "high"))
-        assertEquals(AltaraDeviceProfile.Tier.HIGH, AltaraDeviceProfile.classify(11800L, "flagship"))
+        assertEquals(AltaraDeviceProfile.Tier.HIGH, AltaraDeviceProfile.classify(7800L, "high", "SM8450"))
+        assertEquals(AltaraDeviceProfile.Tier.HIGH, AltaraDeviceProfile.classify(11800L, "flagship", "SM8650"))
+    }
+
+    @Test
+    fun selectsSwappyFriendlyLowFrameCapPerDisplayModes() {
+        // Infinix Hot 50 supports 60/90/120 Hz: 45 FPS is a clean 2x divisor of 90 Hz when highRefreshRate=true
+        assertEquals(45, AltaraDeviceProfile.selectSwappyFriendlyLowCap(listOf(60f, 90f, 120f), highRefreshRate = true))
+        // If highRefreshRate is off, display stays at 60/120 Hz -> pick 60 so Swappy isn't bypassed
+        assertEquals(60, AltaraDeviceProfile.selectSwappyFriendlyLowCap(listOf(60f, 90f, 120f), highRefreshRate = false))
+        // 60/120 Hz-only display (no 90 Hz mode) -> 60 FPS
+        assertEquals(60, AltaraDeviceProfile.selectSwappyFriendlyLowCap(listOf(60f, 120f), highRefreshRate = true))
+        // 60 Hz-only display -> 60 FPS
+        assertEquals(60, AltaraDeviceProfile.selectSwappyFriendlyLowCap(listOf(60f), highRefreshRate = true))
     }
 
     @Test
@@ -35,9 +49,11 @@ class AltaraDeviceProfileTest {
 
         val res = AltaraDeviceProfile.applySmartDefaults(
             preferences = prefs,
-            totalRamMiB = 5632L,
+            totalRamMiB = 5673L,
             upstreamRecommendedTier = "low",
             safeModeActive = false,
+            socModel = "MT6789",
+            supportedRefreshRatesHz = listOf(60f, 90f, 120f),
         )
 
         assertEquals(AltaraDeviceProfile.Tier.LOW, res.tier)
@@ -58,9 +74,11 @@ class AltaraDeviceProfileTest {
 
         val res = AltaraDeviceProfile.applySmartDefaults(
             preferences = prefs,
-            totalRamMiB = 5632L,
+            totalRamMiB = 5673L,
             upstreamRecommendedTier = "low",
             safeModeActive = false,
+            socModel = "MT6789",
+            supportedRefreshRatesHz = listOf(60f, 90f, 120f),
         )
 
         assertTrue(res.appliedKeys.isEmpty())
@@ -81,6 +99,7 @@ class AltaraDeviceProfileTest {
             totalRamMiB = 3686L,
             upstreamRecommendedTier = "low",
             safeModeActive = true,
+            socModel = "MT6789",
         )
 
         assertTrue(res.safeModeBypassed)
@@ -99,6 +118,7 @@ class AltaraDeviceProfileTest {
             totalRamMiB = 8192L,
             upstreamRecommendedTier = "high",
             safeModeActive = false,
+            socModel = "SM8450",
         )
 
         assertEquals(AltaraDeviceProfile.Tier.HIGH, res.tier)

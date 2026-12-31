@@ -122,7 +122,7 @@ object GameRuntime {
             is64Bit = android.os.Process.is64Bit(),
         )
         setEnvironment("TML_PERF_RECOMMENDED_TIER", recommendedTier)
-        AltaraDeviceProfile.applyForLaunch(context, preferences, recommendedTier, totalRamMiB)
+        AltaraDeviceProfile.applyForLaunch(context, preferences, recommendedTier, totalRamMiB, socModel)
         val enabledBuiltinPatches = patchRepository.enabledBuiltinIds()
         if ("mobile-perf" in enabledBuiltinPatches) {
             EngineEffectsConfig.ensureDefaultOnLaunch(File(prepared.userDataDirectory), recommendedTier)

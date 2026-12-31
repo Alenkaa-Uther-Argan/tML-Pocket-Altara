@@ -1,11 +1,15 @@
 package app.com.tmlpocket.lite
 
 import android.content.Context
+import android.hardware.display.DisplayManager
 import android.util.Log
+import android.view.Display
+import java.util.Locale
+import kotlin.math.abs
 import org.json.JSONObject
 
 /**
- * Altara hardware profile & smart defaults for low-RAM (4-6 GB) and low-tier GPU (e.g. Mali-G57) devices.
+ * Altara hardware profile & smart defaults for low-RAM (4-6 GB) and low-tier GPU (e.g. Mali-G57 / MT6789) devices.
  *
  * Only fills in unset / default upstream settings for the current launch without mutating saved user
  * preferences, and yields completely when [AltaraSafeMode] is active.
@@ -16,6 +20,9 @@ object AltaraDeviceProfile {
     const val RAM_LOW_CEILING_MIB = 4608L   // <= 4.5 GiB (covers marketed 4 GB phones ~3.5-3.85 GiB)
     const val RAM_MID_CEILING_MIB = 6656L   // <= 6.5 GiB (covers marketed 6 GB phones ~5.4-5.85 GiB)
 
+    // SoCs with Mali-G57 MC2 or comparable low-tier GPUs that upstream regexes may miss before EGL probe.
+    private val EXTRA_LOW_TIER_SOC_REGEX = Regex("(mt6789|helio\\s*g(99|100)|mali[- ]*g57)")
+
     enum class Tier { LOW, MID, HIGH }
 
     data class EffectiveOverrides(
@@ -24,11 +31,34 @@ object AltaraDeviceProfile {
         val appliedKeys: List<String>,
     )
 
-    fun classify(totalRamMiB: Long, upstreamRecommendedTier: String): Tier {
+    fun classify(
+        totalRamMiB: Long,
+        upstreamRecommendedTier: String,
+        socModel: String = "",
+    ): Tier {
         if (upstreamRecommendedTier.equals("low", ignoreCase = true)) return Tier.LOW
+        if (socModel.isNotBlank() && EXTRA_LOW_TIER_SOC_REGEX.containsMatchIn(socModel.lowercase(Locale.ROOT))) {
+            return Tier.LOW
+        }
         if (totalRamMiB in 1L..RAM_LOW_CEILING_MIB) return Tier.LOW
         if (totalRamMiB in (RAM_LOW_CEILING_MIB + 1L)..RAM_MID_CEILING_MIB) return Tier.MID
         return Tier.HIGH
+    }
+
+    /**
+     * Picks a low-tier FPS cap that stays a clean Swappy divisor on the display's supported modes:
+     * - 45 FPS when 90 Hz is available and high refresh rate switching is allowed (e.g. Infinix Hot 50).
+     * - 60 FPS on 60 Hz / 120 Hz-only displays or when high refresh rate is disabled (avoids Swappy auto-bypass).
+     */
+    fun selectSwappyFriendlyLowCap(
+        supportedRefreshRatesHz: List<Float>,
+        highRefreshRate: Boolean,
+    ): Int {
+        if (supportedRefreshRatesHz.isEmpty()) return 60
+        val has90Hz = supportedRefreshRatesHz.any { abs(it - 90f) <= 2f }
+        if (highRefreshRate && has90Hz) return 45
+        val has60Or120Hz = supportedRefreshRatesHz.any { abs(it - 60f) <= 2f || abs(it - 120f) <= 2f }
+        return if (has60Or120Hz) 60 else 45
     }
 
     /**
@@ -41,8 +71,10 @@ object AltaraDeviceProfile {
         totalRamMiB: Long,
         upstreamRecommendedTier: String,
         safeModeActive: Boolean,
+        socModel: String = "",
+        supportedRefreshRatesHz: List<Float> = emptyList(),
     ): EffectiveOverrides {
-        val tier = classify(totalRamMiB, upstreamRecommendedTier)
+        val tier = classify(totalRamMiB, upstreamRecommendedTier, socModel)
         if (safeModeActive) {
             return EffectiveOverrides(tier = tier, safeModeBypassed = true, appliedKeys = emptyList())
         }
@@ -63,8 +95,10 @@ object AltaraDeviceProfile {
                     applied += "dynamicResolutionScale=true"
                 }
                 if (!preferences.has("gameFrameRateCap") || preferences.optInt("gameFrameRateCap", 0) == 0) {
-                    preferences.put("gameFrameRateCap", 45)
-                    applied += "gameFrameRateCap=45"
+                    val highRefresh = preferences.optBoolean("highRefreshRate", true)
+                    val cap = selectSwappyFriendlyLowCap(supportedRefreshRatesHz, highRefresh)
+                    preferences.put("gameFrameRateCap", cap)
+                    applied += "gameFrameRateCap=$cap"
                 }
             }
 
@@ -82,26 +116,39 @@ object AltaraDeviceProfile {
         return EffectiveOverrides(tier = tier, safeModeBypassed = false, appliedKeys = applied)
     }
 
+    private fun readDisplayRefreshRates(context: Context): List<Float> = runCatching {
+        val display = context.getSystemService(DisplayManager::class.java)?.getDisplay(Display.DEFAULT_DISPLAY)
+            ?: return@runCatching emptyList()
+        val current = display.mode
+        display.supportedModes
+            .filter { it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight }
+            .map { it.refreshRate }
+    }.getOrDefault(emptyList())
+
     fun applyForLaunch(
         context: Context,
         preferences: JSONObject,
         upstreamRecommendedTier: String,
         totalRamMiB: Long,
+        socModel: String = "",
     ): EffectiveOverrides {
         val safeMode = AltaraSafeMode.isActive(context)
+        val rates = readDisplayRefreshRates(context)
         val result = applySmartDefaults(
             preferences = preferences,
             totalRamMiB = totalRamMiB,
             upstreamRecommendedTier = upstreamRecommendedTier,
             safeModeActive = safeMode,
+            socModel = socModel,
+            supportedRefreshRatesHz = rates,
         )
         AltaraSafeMode.recordLaunch(context, overridesApplied = result.appliedKeys.isNotEmpty())
         if (result.safeModeBypassed) {
             Log.w(TAG, "Safe Mode active: skipping Altara overrides (using Upstream Default)")
         } else if (result.appliedKeys.isNotEmpty()) {
-            Log.i(TAG, "Applied Altara ${result.tier} defaults (ram=${totalRamMiB}MiB, upstreamTier=$upstreamRecommendedTier): ${result.appliedKeys.joinToString(", ")}")
+            Log.i(TAG, "Applied Altara ${result.tier} defaults (soc=$socModel, ram=${totalRamMiB}MiB, upstreamTier=$upstreamRecommendedTier, rates=$rates): ${result.appliedKeys.joinToString(", ")}")
         } else {
-            Log.i(TAG, "No Altara overrides applied (tier=${result.tier}, ram=${totalRamMiB}MiB)")
+            Log.i(TAG, "No Altara overrides applied (tier=${result.tier}, soc=$socModel, ram=${totalRamMiB}MiB)")
         }
         return result
     }
