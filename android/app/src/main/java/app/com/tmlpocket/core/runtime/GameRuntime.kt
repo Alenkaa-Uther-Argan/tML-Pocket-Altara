@@ -29,6 +29,7 @@ import app.com.tmlpocket.feature.renderers.RendererPluginRepository
 import app.com.tmlpocket.feature.renderers.RendererSelection
 import app.com.tmlpocket.feature.renderers.TurnipDriver
 import app.com.tmlpocket.feature.settings.LauncherSettings
+import app.com.tmlpocket.lite.AltaraDeviceProfile
 import java.io.File
 import kotlin.math.roundToInt
 
@@ -121,6 +122,7 @@ object GameRuntime {
             is64Bit = android.os.Process.is64Bit(),
         )
         setEnvironment("TML_PERF_RECOMMENDED_TIER", recommendedTier)
+        AltaraDeviceProfile.applyForLaunch(context, preferences, recommendedTier, totalRamMiB)
         val enabledBuiltinPatches = patchRepository.enabledBuiltinIds()
         if ("mobile-perf" in enabledBuiltinPatches) {
             EngineEffectsConfig.ensureDefaultOnLaunch(File(prepared.userDataDirectory), recommendedTier)

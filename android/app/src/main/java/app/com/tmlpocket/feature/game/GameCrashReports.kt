@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.Context
 import android.net.Uri
 import app.com.tmlpocket.feature.installation.platform.GameStorage
+import app.com.tmlpocket.lite.AltaraSafeMode
 import app.com.tmlpocket.core.config.EngineEffectsConfig
 import app.com.tmlpocket.feature.settings.LauncherSettings
 import app.com.tmlpocket.core.runtime.GameRuntime
@@ -394,10 +395,17 @@ internal object GameCrashReports {
         val userExited = File(folder, "user-exit").exists()
         if (userExited || (exception.isBlank() && !systemCrash &&
             (expectedStop || File(folder, "normal-exit").exists()))) {
+            AltaraSafeMode.recordStableExit(context)
             handled(context, session)
             if (capturedSession == session) stopCapture()
             return CollectResult.NoPendingSession
         }
+        val safeModeState = AltaraSafeMode.recordCrashExit(
+            context = context,
+            launchStartedMs = started,
+            hadFirstFrame = File(folder, "first-frame").exists(),
+            nowMs = now,
+        )
         val gamePid = if (Build.VERSION.SDK_INT >= 30 && exit != null) exit.pid else pid
         val liveLogcat = File(folder, "logcat.log")
         val liveCaptureAlive = capturedSession == session && capture?.isAlive == true
@@ -413,6 +421,7 @@ internal object GameCrashReports {
             appendLine(if (File(folder, "first-frame").exists()) "The game process exited unexpectedly." else "The game closed before showing its first frame.")
             appendLine("tML: ${metadata.optString("version", "unknown")} / renderer: ${metadata.optString("renderer", "unknown")}")
             if (metadata.has("device")) appendLine("Device: ${metadata.optString("device")} / launcher: ${metadata.optString("launcher")}")
+            if (safeModeState.safeModeActive) appendLine("Altara Safe Mode: ${safeModeState.reason}")
             appendLine("PID: $gamePid / started: ${started?.let { java.util.Date(it) } ?: "unknown"}")
             appendLine("Last stage: ${read(File(folder, "stage")).ifBlank { "Starting the game process…" }}")
             if (Build.VERSION.SDK_INT >= 30 && exit != null) {
