@@ -15,11 +15,12 @@
 [![Last Commit](https://img.shields.io/github/last-commit/Alenkaa-Uther-Argan/tML-Pocket-Altara/lightweight?color=62b122)](https://github.com/Alenkaa-Uther-Argan/tML-Pocket-Altara/commits/lightweight/)
 
 [![Download Android APK](https://img.shields.io/badge/Download-APK%20(14.8%20MB)-238636?logo=android&logoColor=white)](https://github.com/Alenkaa-Uther-Argan/tML-Pocket-Altara/releases/latest)
-[![Altara Features](https://img.shields.io/badge/Docs-Altara%20Features-0969da)](docs/altara-features.md)
+[![Documentation Hub](https://img.shields.io/badge/Docs-Hub%20(ID%2FEN)-0969da)](docs/README.md)
+[![Panduan ID](https://img.shields.io/badge/Panduan-Bahasa%20Indonesia-00897b)](docs/guide-id.md)
 [![Benchmark Report](https://img.shields.io/badge/Benchmark-Infinix%20Hot%2050-6f42c1)](docs/benchmark_before_after.md)
 [![Upstream Repo](https://img.shields.io/badge/Upstream-tML--Pocket--Launcher-555555?logo=github)](https://github.com/FireworkSky/tML-Pocket-Launcher)
 
-[What's Different](#whats-different-in-altara) · [Benchmarks](#benchmarks-infinix-hot-50) · [Quick Start](#quick-start) · [Build](#build) · [License & Attribution](#license-and-attribution)
+[Docs Hub](docs/README.md) · [Panduan (ID)](docs/guide-id.md) · [Optimasi 4–6 GB](docs/mod-optimization-id.md) · [FAQ](docs/faq-id.md) · [Benchmarks](#benchmarks-infinix-hot-50) · [Build](#build)
 
 <img src="website/assets/1.jpg" width="100%" alt="Modded Terraria gameplay on Android with touch controls" />
 

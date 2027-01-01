@@ -1,28 +1,41 @@
-# 项目文档
+# Dokumentasi tML Pocket Altara
 
-## 使用启动器
+Selamat datang di pusat dokumentasi **tML Pocket Altara** (`io.github.alenkaa.tmlpocketaltara`) — fork ringan berbasis [FireworkSky/tML-Pocket-Launcher](https://github.com/FireworkSky/tML-Pocket-Launcher) (GPL-3.0) yang dioptimalkan untuk HP Android **RAM 4–6 GB** dan GPU kelas menengah-bawah (**ARM Mali-G57 / MediaTek MT6789**).
 
-| 文档                            | 内容                                     |
-| ------------------------------- | ---------------------------------------- |
-| [安装使用](getting-started.md)  | 设备要求、资源来源、版本安装、触控、备份 |
-| [Terraria PE 支持](terraria-pe.md) | 支持条件、资源转换、启动和常见问题 |
-| [功能状态](android-launcher.md) | Android 已实现功能、限制、验证范围       |
-| [故障排查](troubleshooting.md)  | 导入、下载、构建及启动问题               |
+---
 
-## 开发与贡献
+## Panduan Pengguna (Bahasa Indonesia)
 
-| 文档                                    | 内容                                     |
-| --------------------------------------- | ---------------------------------------- |
-| [开发指南](development.md)              | 环境、编译参考、构建、测试和真机调试     |
-| [架构](architecture.md)                 | 源码分层、进程、桥接、安装事务和用户数据 |
-| [代码规范](code-style.md)               | 命名、文件布局、依赖边界与检查要求       |
-| [UI 框架](ui-framework.md)              | Compose、Rust 界面、操作分发与验证           |
-| [贡献说明](../CONTRIBUTING.md)          | 提交与问题反馈                           |
-| [安全报告](../SECURITY.md)              | 漏洞报告与日志脱敏                       |
-| [第三方声明](../THIRD_PARTY_NOTICES.md) | 依赖、来源及授权                         |
+| Dokumen | Isi |
+| :--- | :--- |
+| **[Panduan Instalasi & Penggunaan](guide-id.md)** | Syarat HP, instal APK, setup Terraria legal (PE/GOG/Steam), pasang tModLoader & mod |
+| **[Fitur Altara & Safe Mode](altara-features.md)** | Cara kerja `AltaraDeviceProfile`, deteksi `MT6789`/Mali-G57, Swappy FPS, & Safe Mode auto-rollback |
+| **[Panduan Optimasi HP 4–6 GB & Mod Berat](mod-optimization-id.md)** | Rekomendasi setting untuk Mali-G57, XOS/MIUI, Calamity, & Magic Storage |
+| **[FAQ & Pemecahan Masalah](faq-id.md)** | Solusi crash OOM, Play Protect, peringatan heap, upgrade APK, & cara lapor bug |
 
-## 设计与历史
+---
 
-- [Deck Pocket 登录与 Bionic ARM64 启动方案](steam-deck-pocket.zh-CN.md) 说明 ARM64 构建、Steam 登录、游戏交接和内存验收流程。
+## Benchmark, Audit, & Build
 
-[`branding/tml-pocket-launcher`](branding/tml-pocket-launcher) 保存图标提案、当前试装素材与可重现导出脚本说明。`superpowers/` 保存实现设计和验证记录，属于历史上下文；当前行为以源码、上述使用文档及实际设备结果为准。
+| Dokumen | Isi |
+| :--- | :--- |
+| **[Benchmark Before vs After](benchmark_before_after.md)** | Perbandingan nyata in-world *Paintbrush of Frost* di Infinix Hot 50 (`+59,4%` 1% Low FPS, `−37,1%` lonjakan frametime) |
+| **[Baseline & Debug vs Release](baseline_metrics.md)** | Pengukuran 3× run median: APK `14,8 MB`, cold start `798 ms`, background PSS `89,3 MB` |
+| **[Audit Kode Upstream](upstream_audit.md)** | Pemetaan arsitektur upstream (`CoreCLR`, ASTC Rust, `vorbis_shim`, `EngineEffectsConfig`, CMake) |
+| **[Lingkungan Build Lokal](environment.md)** | Daftar versi JDK, Rust, Android SDK 37, NDK 30, & referensi kompilasi tML |
+| **[Skrip Benchmark ADB](../scripts/measure.ps1)** | Skrip PowerShell untuk mengukur PSS UI/`:game`, `gfxinfo`, suhu, & `ApplicationExitInfo` |
+
+---
+
+## Dokumentasi Referensi Upstream
+
+| Dokumen | Isi |
+| :--- | :--- |
+| [Getting Started (EN)](getting-started.md) | Panduan setup & backup upstream |
+| [Terraria PE Support](terraria-pe.md) | Detail konversi aset Terraria Mobile (PE) |
+| [Android Launcher Status](android-launcher.md) | Fitur terimplementasi & batasan Android |
+| [Architecture](architecture.md) | Lapisan kode, proses terpisah, bridge JNI/SDL3 |
+| [Development](development.md) | Instruksi build Windows & Linux lengkap |
+| [Troubleshooting (EN)](troubleshooting.md) | Pemecahan masalah umum upstream |
+| [Security Policy](../SECURITY.md) | Pelaporan celah keamanan & sanitasi log |
+| [License (GPL-3.0)](../LICENSE) · [Third-Party Notices](../THIRD_PARTY_NOTICES.md) | Lisensi open-source & atribusi pustaka pihak ketiga |
