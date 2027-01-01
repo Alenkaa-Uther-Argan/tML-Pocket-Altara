@@ -731,11 +731,13 @@ internal object RustSettingsPacker {
             val usedMiB = (totalRamMiB - availRamMiB).coerceAtLeast(0)
             val usedPct = (usedMiB.toFloat() / totalRamMiB.coerceAtLeast(1)).coerceIn(0f, 1f)
             val allocPct = (effMiB.toFloat() / totalRamMiB.coerceAtLeast(1)).coerceIn(0f, (1f - usedPct).coerceAtLeast(0f))
-            val overAvail = availRamMiB > 0 && effMiB > availRamMiB
+            val overAvail = savedHeapMiB > 0 && availRamMiB > 0 && effMiB > availRamMiB
+            val autoTightAvail = savedHeapMiB == 0 && availRamMiB > 0 && effMiB > availRamMiB
             val highWarn = savedHeapMiB > 0 && totalRamMiB > 0 && effMiB > (totalRamMiB * 65) / 100
             val heapWarn = when {
                 overAvail -> ui.t("Allocation exceeds currently available memory and may cause the OS to terminate the game.")
                 highWarn -> ui.t("Above 65% of device RAM may cause Android to terminate the game without a crash log.")
+                autoTightAvail -> ui.t("Auto cap ({cap}) relies on Android reclaiming cached apps. Close heavy background apps or lower to 2 GB if low-RAM crashes occur.").replace("{cap}", "${effMiB}MB")
                 else -> ""
             }
             memPanel.blocks.add(

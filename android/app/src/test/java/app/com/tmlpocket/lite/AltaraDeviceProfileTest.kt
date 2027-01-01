@@ -89,6 +89,28 @@ class AltaraDeviceProfileTest {
     }
 
     @Test
+    fun respectsExplicitUserSelectionOfDefaultManagedMemoryMode() {
+        val prefs = JSONObject()
+            .put("managedMemoryMode", "default")
+            .put("shaderLowPrecision", false)
+            .put("dynamicResolutionScale", false)
+            .put("gameFrameRateCap", 60)
+
+        val res = AltaraDeviceProfile.applySmartDefaults(
+            preferences = prefs,
+            totalRamMiB = 5673L,
+            upstreamRecommendedTier = "low",
+            safeModeActive = false,
+            socModel = "MT6789",
+            supportedRefreshRatesHz = listOf(60f, 90f, 120f),
+            managedMemoryModeExplicit = true,
+        )
+
+        assertTrue(res.appliedKeys.isEmpty())
+        assertEquals("default", prefs.getString("managedMemoryMode"))
+    }
+
+    @Test
     fun safeModeDisablesAllOverrides() {
         val prefs = JSONObject()
             .put("managedMemoryMode", "default")

@@ -4,6 +4,7 @@ import android.content.Context
 import android.hardware.display.DisplayManager
 import android.util.Log
 import android.view.Display
+import app.com.tmlpocket.feature.installation.platform.GameStorage
 import java.util.Locale
 import kotlin.math.abs
 import org.json.JSONObject
@@ -12,7 +13,8 @@ import org.json.JSONObject
  * Altara hardware profile & smart defaults for low-RAM (4-6 GB) and low-tier GPU (e.g. Mali-G57 / MT6789) devices.
  *
  * Only fills in unset / default upstream settings for the current launch without mutating saved user
- * preferences, and yields completely when [AltaraSafeMode] is active.
+ * preferences, respects explicit user selections (including explicitly choosing "default" / Follow profile
+ * for managedMemoryMode), and yields completely when [AltaraSafeMode] is active.
  */
 object AltaraDeviceProfile {
     private const val TAG = "tMLAltaraProfile"
@@ -65,6 +67,9 @@ object AltaraDeviceProfile {
      * Pure logic entry point (JVM unit-testable without Android Context).
      * Applies Altara smart defaults to [preferences] in-place only when [safeModeActive] is false
      * and the user has not explicitly customized each setting.
+     *
+     * @param managedMemoryModeExplicit true when the user explicitly persisted `managedMemoryMode`
+     *   in instance or global preferences (even if set to `"default"` / Follow profile).
      */
     fun applySmartDefaults(
         preferences: JSONObject,
@@ -73,6 +78,7 @@ object AltaraDeviceProfile {
         safeModeActive: Boolean,
         socModel: String = "",
         supportedRefreshRatesHz: List<Float> = emptyList(),
+        managedMemoryModeExplicit: Boolean = false,
     ): EffectiveOverrides {
         val tier = classify(totalRamMiB, upstreamRecommendedTier, socModel)
         if (safeModeActive) {
@@ -82,7 +88,7 @@ object AltaraDeviceProfile {
         val applied = mutableListOf<String>()
         when (tier) {
             Tier.LOW -> {
-                if (preferences.optString("managedMemoryMode", "default") == "default") {
+                if (!managedMemoryModeExplicit && preferences.optString("managedMemoryMode", "default") == "default") {
                     preferences.put("managedMemoryMode", "balanced")
                     applied += "managedMemoryMode=balanced"
                 }
@@ -103,7 +109,7 @@ object AltaraDeviceProfile {
             }
 
             Tier.MID -> {
-                if (preferences.optString("managedMemoryMode", "default") == "default") {
+                if (!managedMemoryModeExplicit && preferences.optString("managedMemoryMode", "default") == "default") {
                     preferences.put("managedMemoryMode", "balanced")
                     applied += "managedMemoryMode=balanced"
                 }
@@ -114,6 +120,18 @@ object AltaraDeviceProfile {
             }
         }
         return EffectiveOverrides(tier = tier, safeModeBypassed = false, appliedKeys = applied)
+    }
+
+    private fun hasExplicitManagedMemoryMode(context: Context): Boolean {
+        val inInstance = runCatching {
+            GameStorage(context).instances().preferences().has("managedMemoryMode")
+        }.getOrDefault(false)
+        if (inInstance) return true
+        return runCatching {
+            val raw = context.getSharedPreferences("launcher-settings", Context.MODE_PRIVATE)
+                .getString("preferences", "{}") ?: "{}"
+            JSONObject(raw).has("managedMemoryMode")
+        }.getOrDefault(false)
     }
 
     private fun readDisplayRefreshRates(context: Context): List<Float> = runCatching {
@@ -134,6 +152,7 @@ object AltaraDeviceProfile {
     ): EffectiveOverrides {
         val safeMode = AltaraSafeMode.isActive(context)
         val rates = readDisplayRefreshRates(context)
+        val explicitGc = hasExplicitManagedMemoryMode(context)
         val result = applySmartDefaults(
             preferences = preferences,
             totalRamMiB = totalRamMiB,
@@ -141,14 +160,15 @@ object AltaraDeviceProfile {
             safeModeActive = safeMode,
             socModel = socModel,
             supportedRefreshRatesHz = rates,
+            managedMemoryModeExplicit = explicitGc,
         )
         AltaraSafeMode.recordLaunch(context, overridesApplied = result.appliedKeys.isNotEmpty())
         if (result.safeModeBypassed) {
             Log.w(TAG, "Safe Mode active: skipping Altara overrides (using Upstream Default)")
         } else if (result.appliedKeys.isNotEmpty()) {
-            Log.i(TAG, "Applied Altara ${result.tier} defaults (soc=$socModel, ram=${totalRamMiB}MiB, upstreamTier=$upstreamRecommendedTier, rates=$rates): ${result.appliedKeys.joinToString(", ")}")
+            Log.i(TAG, "Applied Altara ${result.tier} defaults (soc=$socModel, ram=${totalRamMiB}MiB, upstreamTier=$upstreamRecommendedTier, explicitGc=$explicitGc, rates=$rates): ${result.appliedKeys.joinToString(", ")}")
         } else {
-            Log.i(TAG, "No Altara overrides applied (tier=${result.tier}, soc=$socModel, ram=${totalRamMiB}MiB)")
+            Log.i(TAG, "No Altara overrides applied (tier=${result.tier}, soc=$socModel, ram=${totalRamMiB}MiB, explicitGc=$explicitGc)")
         }
         return result
     }
