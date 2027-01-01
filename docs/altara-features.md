@@ -9,7 +9,7 @@
 * **Isolasi kode di `lite/`:** seluruh kode khusus Altara diletakkan di `android/app/src/main/java/app/com/tmlpocket/lite/` dengan hook seminimal mungkin ke kode upstream agar mudah di-rebase saat upstream merilis pembaruan.
 * **Strategi branch:**
   * `upstream-main` — cermin murni `FireworkSky/tML-Pocket-Launcher` (tidak pernah diedit).
-  * `lite` — branch kerja utama tML Pocket Altara.
+  * `lightweight` — branch kerja utama tML Pocket Altara.
 * **Identitas terpisah:** `applicationId = io.github.alenkaa.tmlpocketaltara` dan nama aplikasi **tML Pocket Altara**, sehingga bisa dipasang berdampingan dengan launcher upstream (`app.com.tmlpocket`) tanpa konflik.
 
 ---
