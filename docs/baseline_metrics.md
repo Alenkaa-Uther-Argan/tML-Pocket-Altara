@@ -44,6 +44,30 @@ Kedua APK debug `arm64-v8a` terinstal bersih berdampingan pada `--user 0` tanpa 
 
 ---
 
+## 2b. Perbandingan Build Debug vs Release — tML Pocket Altara (3× Run, Median)
+
+Diukur pada **1 Januari 2027** pada Infinix Hot 50 yang sama (baterai 79%, suhu 38,0–39,0 °C, R8 + Rust LTO + C++ ThinLTO + strip aktif):
+
+| Run (Release `14,79 MB`) | Cold Start | Total PSS | Java Heap | Native Heap | Graphics | Code | Sys MemAvail | Suhu |
+| :---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 765 ms | 208,6 MB | 22,4 MB | 29,5 MB | 134,7 MB | 11,7 MB | 1.012 MB | 38,0 °C |
+| 2 | 838 ms | 207,2 MB | 20,6 MB | 28,4 MB | 136,4 MB | 12,0 MB | 1.095 MB | 39,0 °C |
+| 3 | 798 ms | 214,7 MB | 25,9 MB | 32,8 MB | 134,5 MB | 10,8 MB | 1.155 MB | 39,0 °C |
+| **Median Release** | **798 ms** | **208,6 MB** | **22,4 MB** | **29,5 MB** | **134,7 MB** | **11,7 MB** | **1.095 MB** | **39,0 °C** |
+
+| Metrik (Median) | Altara Debug | **Altara Release** | Perubahan |
+| :--- | ---: | ---: | ---: |
+| **Ukuran APK** | 38,10 MB | **14,79 MB** | **−61,2%** |
+| **Cold Start** | 2.561 ms | **798 ms** | **−68,8% (3,2× lebih cepat)** |
+| **Code PSS** | 72,2 MB | **11,7 MB** | **−83,8%** |
+| **Foreground Total PSS** | 281,8 MB | **208,6 MB** | **−26,0% (−73,2 MB)** |
+| **Background Total PSS** *(setelah `surfaceDestroyed`)* | 174,8 MB | **89,3 MB** | **−48,9% (−85,5 MB)** |
+| **Error R8 / JNI / Crash** | 0 | **0** | Bersih |
+
+* **Temuan `surfaceDestroyed`:** Saat launcher berpindah ke background (seperti ketika proses `:game` mengambil alih layar), `RustLauncherView` melepas ~109 MB buffer `Graphics` (134,7 MB → 25,9 MB), sehingga proses UI Release hanya menyisakan **89,3 MB PSS** di background.
+
+---
+
 ## 3. Temuan Analisis Kritis (Actionable Findings)
 
 1. **RAM Bebas Sistem XOS Sangat Ketat (~900 MB `MemAvailable`) + Launcher Memakan ~275 MB PSS:**
